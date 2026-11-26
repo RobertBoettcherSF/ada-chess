@@ -1,19 +1,24 @@
 --  One game: positions, move history with SAN, clocks, run/pause, Auto
---  sides (random legal move every Auto_Interval ms, seeded; placeholder
---  until the fitness function and search), human clicks, replay view.
+--  sides (1-ply fitness move every Auto_Interval ms, ties broken by the
+--  seeded RNG), human clicks with a promotion choice, draw rules, replay.
 --  The host only forwards elapsed time, clicks and button presses.
 with Interfaces; use Interfaces;
 with Chess.Types; use Chess.Types;
 with Chess.Board; use Chess.Board;
 with Chess.Movegen; use Chess.Movegen;
 with Chess.Notation; use Chess.Notation;
+with Chess.Fitness; use Chess.Fitness;
 
 package Chess.Game is
 
-   Max_Plies     : constant := 1_024;
+   --  Far above any game the 75-move and fivefold rules allow in practice;
+   --  Ply_Limit is a safety stop only.
+   Max_Plies     : constant := 12_000;
    Auto_Interval : constant := 500;      --  ms between Auto moves
    Max_Tick      : constant := 10_000;   --  longest elapsed time per tick
    Max_Clock     : constant := 99 * 60 * 1_000;
+   Max_Cands     : constant := 3;        --  candidates kept per Auto move
+   Jitter_Percent : constant := 5;
 
    subtype Ply_Count is Natural range 0 .. Max_Plies;
    subtype Clock_Ms is Natural range 0 .. Max_Clock;
@@ -21,14 +26,47 @@ package Chess.Game is
 
    type Status_Kind is
      (Ongoing, White_Mates, Black_Mates, Stalemate,
-      White_Flag_Fall, Black_Flag_Fall, Ply_Limit);
+      White_Flag_Fall, Black_Flag_Fall,           --  0-1 / 1-0 on time
+      Draw_Threefold, Draw_Fifty,                 --  claimed
+      Draw_Fivefold, Draw_Seventy_Five,           --  automatic
+      Draw_Dead_Position, Draw_Flag_No_Mate,      --  flag fall, opponent cannot mate
+      Ply_Limit);
+
+   type Result_Kind is (None, White_Wins, Black_Wins, Drawn);
+
+   function Result_Of (S : Status_Kind) return Result_Kind is
+     (case S is
+         when Ongoing => None,
+         when White_Mates | Black_Flag_Fall => White_Wins,
+         when Black_Mates | White_Flag_Fall => Black_Wins,
+         when others => Drawn);
 
    type Nav_Command is (To_Start, Back, Forward, To_End);
 
+   type Candidate is record
+      SAN   : SAN_Text;
+      Score : Integer;
+   end record;
+   type Candidate_Array is array (1 .. Max_Cands) of Candidate;
+
+   --  What the side to move did on one ply (for the per-side reports).
+   type Ply_Info is record
+      Think_Ms : Clock_Ms;          --  clock time used on the move
+      Auto     : Boolean;
+      N_Legal  : Move_Count;
+      Score    : Integer;           --  fitness of the chosen move (Auto)
+      N_Cands  : Natural range 0 .. Max_Cands;
+      Cands    : Candidate_Array;   --  best first
+      Values   : Term_Values;       --  term breakdown of the chosen move
+   end record;
+
    type Move_History is array (1 .. Max_Plies) of Move;
    type SAN_History is array (1 .. Max_Plies) of SAN_Text;
+   type Info_History is array (1 .. Max_Plies) of Ply_Info;
+   type Key_History is array (0 .. Max_Plies) of Unsigned_64;
    type Clocks is array (Color) of Clock_Ms;
    type Auto_Flags is array (Color) of Boolean;
+   type Side_Weights is array (Color) of Weight_Array;
 
    type Game_State is record
       Start    : Position;
@@ -38,51 +76,71 @@ package Chess.Game is
       View_Ply : Ply_Count;
       Moves    : Move_History;
       SANs     : SAN_History;
+      Infos    : Info_History;
+      Keys     : Key_History;        --  Keys (N): key after N plies
       Legal    : Move_List;          --  legal moves in Current
       Clock    : Clocks;
+      Turn_Clock : Clock_Ms;         --  side to move's clock at turn start
       Auto     : Auto_Flags;
+      W        : Side_Weights;
       Running  : Boolean;
       Waited   : Natural;            --  ms since the last move
       Rng      : Unsigned_64;
       Seed     : Unsigned_64;
       Status   : Status_Kind;
       Selected : Selection;          --  square of a human's chosen piece
+      Promo_To : Selection;          --  target waiting for a promotion choice
    end record;
 
    function Is_Consistent (G : Game_State) return Boolean is
      (G.View_Ply <= G.Plies and then Is_Valid (G.Current)
       and then Is_Valid (G.View));
 
-   procedure New_Game (G : out Game_State; Seed : Unsigned_64; Base_Ms : Clock_Ms)
+   --  G is in out so the large history arrays are not copied or cleared.
+   procedure New_Game (G : in out Game_State; Seed : Unsigned_64; Base_Ms : Clock_Ms)
      with Post => Is_Consistent (G) and then G.Plies = 0
                   and then G.Status = Ongoing and then not G.Running;
 
-   --  Play / pause. Play jumps the view to the latest position.
    procedure Toggle_Run (G : in out Game_State)
      with Pre => Is_Consistent (G), Post => Is_Consistent (G);
 
    procedure Set_Auto (G : in out Game_State; C : Color; On : Boolean);
 
-   --  Elapsed time while the page runs. Changed is set when a move was
-   --  made or the game ended.
    procedure Tick (G : in out Game_State; Ms : Natural; Changed : out Boolean)
      with Pre => Is_Consistent (G), Post => Is_Consistent (G);
 
-   --  Human click on a 0x88 square: select a piece, then a target.
    procedure Click (G : in out Game_State; Sq : Square; Changed : out Boolean)
      with Pre => Is_Consistent (G) and then Is_On_Board (Sq),
           Post => Is_Consistent (G);
 
+   --  Finishes a pending promotion with Queen, Rook, Bishop or Knight.
+   procedure Promote (G : in out Game_State; Kind : Piece_Kind; Changed : out Boolean)
+     with Pre => Is_Consistent (G), Post => Is_Consistent (G);
+
    function Is_Target (G : Game_State; Sq : Square) return Boolean;
 
-   --  Replay view; viewing an earlier ply pauses the game.
+   --  Threefold repetition or 50-move rule available to the side to move.
+   function Can_Claim (G : Game_State) return Boolean;
+
+   procedure Claim_Draw (G : in out Game_State)
+     with Pre => Is_Consistent (G), Post => Is_Consistent (G);
+
+   function Repetitions (G : Game_State) return Positive;
+
    procedure Navigate (G : in out Game_State; Cmd : Nav_Command)
      with Pre => Is_Consistent (G), Post => Is_Consistent (G);
 
-   --  Plays a legal move of Current (used by Auto and by Click).
+   --  Plays legal move Index of Current.
    procedure Play (G : in out Game_State; Index : Positive)
      with Pre => Is_Consistent (G) and then Index <= G.Legal.Count
                  and then G.Status = Ongoing and then G.Plies < Max_Plies,
           Post => Is_Consistent (G) and then G.Plies = G.Plies'Old + 1;
+
+   --  The Auto choice for the side to move: best 1-ply fitness, mate-in-1
+   --  first, ties broken by the RNG. Fills Info (no move is played).
+   procedure Choose
+     (G : in out Game_State; Index : out Positive; Info : out Ply_Info)
+     with Pre => Is_Consistent (G) and then G.Legal.Count > 0,
+          Post => Is_Consistent (G) and then Index <= G.Legal.Count;
 
 end Chess.Game;

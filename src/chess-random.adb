@@ -14,7 +14,7 @@ package body Chess.Random is
       V : Unsigned_64;
    begin
       Next (State, V);
-      Index := Positive (V mod Unsigned_64 (Count)) + 1;
+      Index := Positive (V mod Unsigned_64 (Count) + 1);
    end Pick;
 
 end Chess.Random;

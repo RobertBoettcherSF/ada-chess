@@ -70,6 +70,11 @@ button { font: inherit; }
 #moveBody .no { color: #000; margin-left: 4px; }
 #moves #moveBody { color: #000; line-height: 1.6; }
 #moveBody .empty { color: #555; }
+#nav #btnClaim { width: auto; padding: 0 8px; font-size: 12px; margin-left: 8px; }
+#moveBody .res { font-weight: bold; margin-left: 4px; }
+#engLine .cands { font: 12px/1.4 "DejaVu Sans Mono", Consolas, monospace; color: #333; margin-top: 2px; }
+.promo { display: flex; gap: 8px; justify-content: center; }
+.promo button { width: 64px; height: 64px; font-size: 44px; line-height: 1; padding: 0; cursor: pointer; }
 .flag { width: 28px; height: 20px; padding: 0 !important; border: 1px solid #000; display: block; cursor: pointer; background: none; }
 .flag svg { width: 100%; height: 100%; display: block; }
 .flag[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
@@ -110,6 +115,7 @@ button { font: inherit; }
       <button id="navPlay" data-title="navPlay" aria-pressed="false">&#9654;</button>
       <button id="navFwd" data-title="navFwd">&#9654;</button>
       <button id="navEnd" data-title="navEnd">&#9654;|</button>
+      <button id="btnClaim" class="raised" data-t="claim" disabled></button>
     </div>
     <div id="status" class="sunken" aria-live="polite"><div id="stText"></div><div class="fen" id="stFen"></div></div>
   </div>
@@ -123,7 +129,7 @@ button { font: inherit; }
       <div class="body" id="moveBody"></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.2</div>
+      <div class="box raised name" id="engName">ada-chess 0.3</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
       <div class="sunken line"><div id="engLine" data-t="enginePending"></div><div id="engTime">( 0:00:00 )</div></div>
@@ -154,6 +160,14 @@ button { font: inherit; }
     <div class="bd"><label for="rpExpected" data-t="rpPrompt"></label>
       <textarea id="rpExpected"></textarea>
       <div class="bt"><button class="raised" id="rpCancel" data-t="cancel"></button><button class="raised" id="rpSave" data-t="download" disabled></button></div>
+    </div></div>
+</div>
+<div class="modal" id="mPromo" role="dialog" aria-modal="true">
+  <div class="dlg raised"><div class="tt" data-t="promoTitle"></div>
+    <div class="bd"><div class="promo" id="promoBtns">
+      <button class="raised" data-k="1">&#9819;&#xFE0E;</button><button class="raised" data-k="2">&#9820;&#xFE0E;</button>
+      <button class="raised" data-k="3">&#9821;&#xFE0E;</button><button class="raised" data-k="4">&#9822;&#xFE0E;</button></div>
+      <div class="bt"><button class="raised" id="promoCancel" data-t="cancel"></button></div>
     </div></div>
 </div>
 <div class="modal" id="mConfirm" role="dialog" aria-modal="true">
@@ -250,6 +264,32 @@ Object.assign(T.fr, { enginePending: "Coup l\u00e9gal al\u00e9atoire toutes les 
   res1: "1-0 Les blancs matent", res2: "0-1 Les noirs matent", res3: "\u00bd-\u00bd Pat", res4: "0-1 Les blancs perdent au temps",
   res5: "1-0 Les noirs perdent au temps", res6: "Limite de coups (les nulles arrivent \u00e0 l\u2019\u00e9tape 3)", viewing: "Coup %1 sur %2 (en pause)",
   paused: "en pause", random: "al\u00e9atoire", seed: "graine", noMoves: "Pas encore de coups. \u25b6 pour commencer." });
+
+// v0.3 strings
+const RES_SCORE = ["*", "1-0", "0-1", "\u00bd-\u00bd"];
+Object.assign(T["en-GB"], { enginePending: "Fitness v1: best 1-ply move every 0.5 s, mate in one always.",
+  res1: "White mates", res2: "Black mates", res3: "Stalemate", res4: "White lost on time", res5: "Black lost on time",
+  res6: "Draw by threefold repetition (claimed)", res7: "Draw by the 50-move rule (claimed)", res8: "Draw by fivefold repetition",
+  res9: "Draw by the 75-move rule", res10: "Draw: dead position (insufficient material)", res11: "Draw: flag fell but the opponent cannot mate",
+  res12: "Safety move limit reached", claim: "Claim draw", promoTitle: "Promote to", of: "of", human: "human move", fitness: "fitness" });
+Object.assign(T.de, { enginePending: "Fitness v1: bester Zug (1 Halbzug) alle 0,5 s, Matt in eins immer.",
+  res1: "Wei\u00df setzt matt", res2: "Schwarz setzt matt", res3: "Patt", res4: "Wei\u00df hat die Zeit \u00fcberschritten",
+  res5: "Schwarz hat die Zeit \u00fcberschritten", res6: "Remis durch dreifache Wiederholung (beansprucht)", res7: "Remis durch die 50-Z\u00fcge-Regel (beansprucht)",
+  res8: "Remis durch f\u00fcnffache Wiederholung", res9: "Remis durch die 75-Z\u00fcge-Regel", res10: "Remis: tote Stellung (ungen\u00fcgendes Material)",
+  res11: "Remis: Zeit abgelaufen, aber der Gegner kann nicht matt setzen", res12: "Sicherheits-Zuggrenze erreicht",
+  claim: "Remis beanspruchen", promoTitle: "Umwandeln in", of: "von", human: "menschlicher Zug", fitness: "Fitness" });
+Object.assign(T.es, { enginePending: "Aptitud v1: mejor jugada a 1 ply cada 0,5 s, mate en una siempre.",
+  res1: "Mate de las blancas", res2: "Mate de las negras", res3: "Ahogado", res4: "Las blancas pierden por tiempo",
+  res5: "Las negras pierden por tiempo", res6: "Tablas por triple repetici\u00f3n (reclamadas)", res7: "Tablas por la regla de 50 jugadas (reclamadas)",
+  res8: "Tablas por qu\u00edntuple repetici\u00f3n", res9: "Tablas por la regla de 75 jugadas", res10: "Tablas: posici\u00f3n muerta (material insuficiente)",
+  res11: "Tablas: se agot\u00f3 el tiempo pero el rival no puede dar mate", res12: "L\u00edmite de seguridad de jugadas",
+  claim: "Reclamar tablas", promoTitle: "Coronar como", of: "de", human: "jugada humana", fitness: "aptitud" });
+Object.assign(T.fr, { enginePending: "Fitness v1 : meilleur coup \u00e0 1 demi-coup toutes les 0,5 s, mat en un toujours.",
+  res1: "Les blancs matent", res2: "Les noirs matent", res3: "Pat", res4: "Les blancs perdent au temps",
+  res5: "Les noirs perdent au temps", res6: "Nulle par triple r\u00e9p\u00e9tition (r\u00e9clam\u00e9e)", res7: "Nulle par la r\u00e8gle des 50 coups (r\u00e9clam\u00e9e)",
+  res8: "Nulle par quintuple r\u00e9p\u00e9tition", res9: "Nulle par la r\u00e8gle des 75 coups", res10: "Nulle : position morte (mat\u00e9riel insuffisant)",
+  res11: "Nulle : drapeau tomb\u00e9 mais l\u2019adversaire ne peut pas mater", res12: "Limite de s\u00e9curit\u00e9 atteinte",
+  claim: "R\u00e9clamer la nulle", promoTitle: "Promouvoir en", of: "sur", human: "coup humain", fitness: "fitness" });
 
 // ---- State (the game itself lives in Ada) ----
 let ada = null;
@@ -359,7 +399,10 @@ function drawMoves() {
     body.appendChild(document.createTextNode(" "));
     if (p === v) cur = m;
   }
+  const r = ada.ce_result();
+  if (r > 0) { const e = document.createElement("span"); e.className = "res"; e.id = "moveResult"; e.textContent = RES_SCORE[r]; body.appendChild(e); }
   if (cur) cur.scrollIntoView({ block: "nearest" });
+  else if (r > 0) body.lastChild.scrollIntoView({ block: "nearest" });
 }
 function fmtClock(ms) {
   const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
@@ -380,7 +423,7 @@ function drawStatus() {
   let text;
   if (ended) text = tr("ended");
   else if (v < n) text = tr("viewing").replace("%1", v).replace("%2", n);
-  else if (st > 0) text = tr("res" + st);
+  else if (st > 0) text = RES_SCORE[ada.ce_result()] + " " + tr("res" + st);
   else text = (ada.ce_side_to_move() === 0 ? tr("whiteToMove") : tr("blackToMove")) + (ada.ce_running() ? "" : " \u00b7 " + tr("paused"));
   $("stText").textContent = text;
   $("stFen").textContent = tr("seed") + " " + seed + " \u00b7 " + adaFen();
@@ -391,12 +434,35 @@ function drawStatus() {
   $("navStart").disabled = $("navBack").disabled = v === 0;
   $("navFwd").disabled = $("navEnd").disabled = v === n;
   $("board").style.opacity = ended ? ".55" : "";
+  const human = !(ada.ce_side_to_move() === 0 ? auto.white : auto.black);
+  $("btnClaim").disabled = !(ada.ce_can_claim() && human && v === n && !ended);
   if (n > 0) {
-    const p = n, san = adaSan(p);
-    $("engBest").textContent = (p % 2 === 1 ? ((p + 1) / 2) + "." : (p / 2) + "...") + san + " (" + tr("random") + ")";
+    const p = n, san = adaSan(p), no = p % 2 === 1 ? ((p + 1) / 2) + "." : (p / 2) + "...";
+    if (ada.ce_ply_auto(p)) {
+      $("engBest").textContent = no + san + " (1 " + tr("of") + " " + ada.ce_ply_legal(p) + ")";
+      $("engEval").textContent = tr("fitness") + " " + ada.ce_ply_score(p);
+      $("engLine").innerHTML = "";
+      const head = document.createElement("div"); head.textContent = tr("enginePending");
+      const c = document.createElement("div"); c.className = "cands"; c.id = "engCands"; c.textContent = candText(p).replace(/\|/g, "  \u00b7  ");
+      $("engLine").append(head, c);
+    } else {
+      $("engBest").textContent = no + san + " (" + tr("human") + ")";
+      $("engEval").textContent = "\u2014";
+    }
   } else {
-    $("engBest").textContent = "\u2014";
+    $("engBest").textContent = "\u2014"; $("engEval").textContent = "\u2014";
+    $("engLine").textContent = tr("enginePending");
   }
+  if (ada.ce_pending_promo() >= 0 && !$("mPromo").classList.contains("show")) {
+    const w = ada.ce_side_to_move() === 0;
+    document.querySelectorAll("#promoBtns button").forEach((b, i) => { b.className = "raised pc " + (w ? "w" : "b"); });
+    show("mPromo", true);
+  } else if (ada.ce_pending_promo() < 0) show("mPromo", false);
+}
+function candText(p) {
+  const a = [];
+  for (let k = 1; k <= ada.ce_ply_cands(p); k++) a.push(adaText(ada.ce_ply_cand_san(p, k)) + " " + ada.ce_ply_cand_score(p, k));
+  return a.join("|");
 }
 function drawTexts() {
   document.documentElement.lang = lang;
@@ -429,13 +495,20 @@ document.addEventListener("keydown", unlockAudio, { once: true });
 // ---- Game loop: forward elapsed time to Ada ----
 let lastTick = performance.now();
 let lastPlies = 0;
+let overSent = false;
 function afterChange() {
   const n = ada.ce_plies();
   if (n !== lastPlies) {
     if (n > lastPlies) { event("move", { ply: n, san: adaSan(n) }); click(n % 2 ? 520 : 440); }
     lastPlies = n; thinkStart = performance.now();
   }
-  if (ada.ce_status() !== 0) event("game_over", { status: ada.ce_status() });
+  if (ada.ce_status() !== 0 && !overSent) {
+    overSent = true;
+    event("game_over", { status: ada.ce_status() });
+    drawGame();
+    saveSideFiles("end");
+    return;
+  }
   drawGame();
 }
 setInterval(() => {
@@ -457,10 +530,10 @@ $("btnBoard").onclick = () => {
   $("board").classList.add("fading");
   setTimeout(() => { drawBoard(); $("board").classList.remove("fading"); }, 150);
 };
-$("btnNew").onclick = () => { click(); newGame(); ended = false; lastPlies = 0; drawGame(); };
+$("btnNew").onclick = () => { click(); newGame(); ended = false; lastPlies = 0; overSent = false; drawGame(); };
 $("btnExit").onclick = () => { click(); show("mConfirm", true); $("cfNo").focus(); };
 $("cfNo").onclick = () => { click(); show("mConfirm", false); };
-$("cfYes").onclick = () => { click(); show("mConfirm", false); newGame(); ended = true; lastPlies = 0; event("exit"); drawGame(); };
+$("cfYes").onclick = () => { click(); show("mConfirm", false); newGame(); ended = true; lastPlies = 0; overSent = false; event("exit"); drawGame(); };
 for (const side of ["white", "black"]) {
   const box = $(side === "white" ? "autoW" : "autoB");
   box.checked = auto[side];
@@ -469,7 +542,17 @@ for (const side of ["white", "black"]) {
     ada.ce_set_auto(side === "white" ? 0 : 1, box.checked ? 1 : 0); event("auto", { side, on: box.checked }); drawGame();
   };
 }
-$("navPlay").onclick = () => { click(); thinkStart = performance.now(); lastTick = performance.now(); ada.ce_toggle_run(); ended = false; event("play", { running: ada.ce_running() }); drawGame(); };
+$("navPlay").onclick = () => {
+  click(); thinkStart = performance.now(); lastTick = performance.now();
+  const was = ada.ce_running();
+  ada.ce_toggle_run(); ended = false; event("play", { running: ada.ce_running() }); drawGame();
+  if (was && !ada.ce_running()) saveSideFiles("pause");
+};
+$("btnClaim").onclick = () => { click(); ada.ce_claim(); event("claim", { status: ada.ce_status() }); afterChange(); };
+document.querySelectorAll("#promoBtns button").forEach((b) => {
+  b.onclick = () => { click(); show("mPromo", false); const was = ada.ce_running(); if (ada.ce_promote(Number(b.dataset.k))) { if (!was) lastTick = performance.now(); event("promote", { k: Number(b.dataset.k) }); } afterChange(); };
+});
+$("promoCancel").onclick = () => { click(); show("mPromo", false); ada.ce_click(ada.ce_selected()); drawGame(); };
 const NAV = { navStart: 0, navBack: 1, navFwd: 2, navEnd: 3 };
 for (const id of Object.keys(NAV)) $(id).onclick = () => { click(); ada.ce_nav(NAV[id]); event("nav", { cmd: NAV[id], view: ada.ce_view_ply() }); drawGame(); };
 $("board").addEventListener("click", (e) => {
@@ -490,14 +573,66 @@ function openReport() {
 $("btnDebug").onclick = openReport;
 $("rpCancel").onclick = () => { click(); show("mReport", false); };
 $("rpExpected").oninput = () => { $("rpSave").disabled = $("rpExpected").value.trim() === ""; };
-const STATUS_NAMES = ["ongoing", "white_mates", "black_mates", "stalemate", "white_flag_fall", "black_flag_fall", "ply_limit"];
+const STATUS_NAMES = ["ongoing", "white_mates", "black_mates", "stalemate", "white_flag_fall", "black_flag_fall",
+  "draw_threefold", "draw_fifty", "draw_fivefold", "draw_seventy_five", "draw_dead_position", "draw_flag_no_mate", "ply_limit"];
+const TERM_KEYS = ["mat", "adv", "pcap", "cpawn", "ndev", "kpress", "kconf", "chk", "hmob", "hdev", "hang", "promo", "mate", "draw"];
+function hex32(x) { return (x >>> 0).toString(16).padStart(8, "0"); }
+function weights(side) { const w = []; for (let i = 0; i < ada.ce_term_count(); i++) w.push(ada.ce_weight(side, i)); return w; }
+function weightsHash(side) { return hex32(ada.ce_weights_hash_hi(side)) + hex32(ada.ce_weights_hash_lo(side)); }
+function movesText() {
+  let t = ""; const n = ada.ce_plies();
+  for (let p = 1; p <= n; p++) t += (p % 2 ? (p > 1 ? " " : "") + ((p + 1) / 2) + "." : " ") + adaSan(p);
+  return t;
+}
+// Compact per-side file (poncelet-report v1): own moves only, keys kept short on purpose.
+function sideFile(side, reason) {
+  const th = [];
+  for (let p = side + 1; p <= ada.ce_plies(); p += 2) {
+    const row = [p, ada.ce_ply_think(p), ada.ce_ply_legal(p), adaSan(p)];
+    if (ada.ce_ply_auto(p)) {
+      const terms = [];
+      for (let i = 0; i < ada.ce_term_count(); i++) terms.push(ada.ce_ply_term(p, i));
+      row.push(ada.ce_ply_score(p), candText(p), terms);
+    }
+    th.push(row);
+  }
+  const st = ada.ce_status();
+  return {
+    schema: { name: "poncelet-report", version: 1 }, stamp: STAMP, reason,
+    seeds: { master: seed }, test_key: "ada-chess/" + (side ? "b" : "w") + "/s" + seed + "/p" + ada.ce_plies(),
+    expected: "", replay: { moves: movesText() }, state_hash: adaHash(), events: { items: [], dropped: 0 }, errors: errors.slice(0, 5),
+    environment: { ua: navigator.userAgent, lang },
+    custom: { side: side ? "b" : "w", res: RES_SCORE[ada.ce_result()], why: STATUS_NAMES[st], auto: side ? auto.black : auto.white,
+      left: ada.ce_clock(side), W: weights(side), Wh: weightsHash(side), terms: TERM_KEYS,
+      th_fmt: "ply,think_ms,n_legal,san[,score,top3 'san score|..',terms]", th },
+  };
+}
+function download(name, text) {
+  const blob = new Blob([text], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function saveSideFiles(reason) {
+  if (ada.ce_plies() === 0) return;
+  const files = [];
+  for (const side of [0, 1]) {
+    const text = JSON.stringify(sideFile(side, reason));
+    const name = "ada-chess-" + (side ? "b" : "w") + "-" + STAMP.split(" ")[0] + "-s" + seed + "-p" + ada.ce_plies() + ".json";
+    download(name, text);
+    files.push({ name, bytes: text.length });
+  }
+  window.adaChess.lastSideFiles = files;
+  event("side_files", { reason, names: files.map((f) => f.name) });
+}
 function buildReport(expected) {
   const fen = adaFen();
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.2", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.2" },
+    engine: { name: "ada-chess", version: "0.3", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.3" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },
@@ -522,7 +657,10 @@ function buildReport(expected) {
       audio: { unlocked: !!audio, sound_on: soundOn, context: audio ? audio.state : "none" },
       location: location.href,
     },
-    custom: { auto_player: "random legal move every 500 ms (placeholder)" },
+    custom: { auto_player: "fitness v1, best 1-ply move every 500 ms, mate in one always, ties by seeded RNG",
+      result: RES_SCORE[ada.ce_result()], can_claim: ada.ce_can_claim() === 1,
+      weights: { terms: TERM_KEYS, white: weights(0), black: weights(1), white_hash: weightsHash(0), black_hash: weightsHash(1) },
+      side_files: { white: sideFile(0, "f9").custom, black: sideFile(1, "f9").custom } },
   };
 }
 $("rpSave").onclick = () => {
@@ -540,7 +678,7 @@ $("rpSave").onclick = () => {
 document.addEventListener("keydown", (e) => {
   const inText = e.target && e.target.tagName === "TEXTAREA";
   if (e.key === "F9" || e.code === "F9") { e.preventDefault(); openReport(); }
-  else if (e.key === "Escape" || e.code === "Escape") { show("mReport", false); show("mConfirm", false); }
+  else if (e.key === "Escape" || e.code === "Escape") { show("mReport", false); show("mConfirm", false); if ($("mPromo").classList.contains("show")) $("promoCancel").click(); }
   else if (!inText && (e.key === "ArrowLeft" || e.code === "ArrowLeft")) $("navBack").click();
   else if (!inText && (e.key === "ArrowRight" || e.code === "ArrowRight")) $("navFwd").click();
   else if (!inText && (e.key === "Home" || e.code === "Home")) $("navStart").click();
@@ -580,6 +718,7 @@ window.adaChess = {
   stamp: STAMP, ready: false, versionCheck: "pending", buildReport: () => buildReport("smoke"), fen: () => adaFen(),
   plies: () => ada.ce_plies(), viewPly: () => ada.ce_view_ply(), running: () => ada.ce_running(),
   status: () => ada.ce_status(), sans: () => sanList(), seed: () => seed, clock: (s) => ada.ce_clock(s),
+  result: () => ada.ce_result(), sideFile: (s) => sideFile(s, "smoke"), lastSideFiles: null,
 };
 (async () => {
   try {

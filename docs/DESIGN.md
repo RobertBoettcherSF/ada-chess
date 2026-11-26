@@ -1,6 +1,6 @@
-# ada-chess — design draft 0.2
+# ada-chess — design draft 0.3
 
-Status: draft 0.2 (2026-11-26), Robert's answers to the draft 0.1 questions folded in. No code yet. Repo: `RobertBoettcherSF/ada-chess`, **public** (GitHub Pages + githack).
+Status: draft 0.3 (2026-11-26), Robert's answers folded in; items 1–3 landed (v0.3). Repo: `RobertBoettcherSF/ada-chess`, **public** (GitHub Pages + githack).
 
 ## 1. Goals
 
@@ -179,13 +179,13 @@ Public repo `ada-chess` (Robert, 2026-11-26), GitHub Pages from `main` `/docs`, 
 
 1. **Skeleton and shell page** — repo, MIT LICENSE, README, `chess.gpr`, `build.sh`, `tests.gpr`, `Chess.Types` + `Chess.Board` (start position, FEN in/out), integer API to read squares; static Fritz-style layout with board drawn from Ada, empty panels, stamp + `version.txt`, Debug/F9 skeleton, flags, Sound off, reduced motion; Pages `/docs` live and curl-verified.
 2. **Move generation and a playable shell** (revised by Robert, Go 2026-11-26; landed as v0.2) — Auto area turned plain grey; `Chess.Movegen` (pseudo-legal + legality, castling, en passant, promotion), make/unmake, Zobrist keys, native `perft` runner; `Chess.Game` in Ada: ▶/⏸ starts and pauses, Auto sides play a seeded random legal move every 0.5 s (placeholder until fitness + search), a human side moves by click piece → click target (legal targets highlighted, promotion to queen), clocks count down, flag fall loses, SAN move list (`1.d4 d5 2.c4 dxc4`, `+`, `#`), `|< < > >|` replay (view only, pauses), game stops at checkmate or stalemate.
-3. **Full draw rules and arbiter** — threefold repetition, 50/75-move, fivefold, dead position (insufficient material), flag fall against insufficient mating material = draw; Claim draw for a human side; promotion picker.
+3. **Draw rules, fitness v1 and per-side files** (Go 2026-11-26; landed as v0.3, see §15) — threefold / 50-move (claimable; Auto claims), fivefold / 75-move / dead position automatic, flag fall against a side that cannot mate = draw, stalemate; promotion picker; `Chess.Fitness` v1 with seeded per-side jitter; Auto plays the best 1-ply fitness move (mate in one always); compact per-side `poncelet-report` v1 files on ⏸ and at game end. This pulls the fitness part of item 5 and the per-side files of item 8 forward.
 4. **Settings** — Settings dialog (1–99 min or no limit, optional increment, Auto toggles, seed shown/editable + New seed), NEW / EXIT confirms, localStorage.
-5. **Fitness function v1** — `Chess.Fitness` with the §5.1 terms and default weights, per-side weights in Settings; eval shown in the status box.
+5. **Fitness tuning** — per-side weights in Settings; eval shown in the status box (v1 terms and defaults landed in v0.3).
 6. **Search** — iterative deepening alpha-beta, quiescence, mate-distance scoring, TT, move ordering, stepwise thinking; mate-in-N smoke; engine panel live (eval, best move `x (1 of n)`, depth, nodes, time).
 7. **Auto players and time management** — Auto White/Black on by default, engine vs engine full games under the clock, play/pause button, `Chess.Time_Manager` (criticality factor, shrinking cap, safety reserve), early stop on proven mate.
-8. **Game-end reports + evolution** — two compact per-side `poncelet-report` v1 files (SAN line, candidates with scores, think time per move, seed, weights, F); champion/challenger evolution across games with seeded PRNG; F9 manual report with `expected`.
-9. **Self-play runner** — native `selfplay` batch running the same seeded evolution and writing the same reports; a summary table across games.
+8. **Evolution** — champion/challenger evolution of the weights across games with seeded PRNG (the per-side files landed in v0.3).
+9. **Self-play runner** — native `selfplay` batch (a first version without evolution landed in v0.3: `obj/tests/selfplay [games] [first_seed] [v]`) running the same seeded evolution and writing the same reports; a summary table across games.
 10. **Polish** — phone/320 px layout, full de/es/fr strings, sounds (move, capture, check, flag), three-browser smoke.
 11. **Optional UCI front end** for the native binary (play against other engines / GUIs), only if Robert wants it.
 12. **Design freeze → SPARK Silver** (AoRTE) on the core; `proof/gnatprove.out`, badge, Robert-run pending.
@@ -244,3 +244,13 @@ Not in item 1: move generation, rules, clocks running, Settings dialog, engine, 
 - Seed: random per NEW, or `?seed=N` in the URL; shown in the status box and written to the F9 report (`seeds.master`), whose `replay.actions` is the SAN list.
 - Until item 3, a game also stops at 1,024 plies (shown as "move limit reached").
 - Deviations: none in behaviour. The engine panel shows the last move with "(random)" instead of a rank like "(1 of 6)"; no rank exists until search (item 6).
+
+## 15. Item 3 as landed (v0.3, 2026-11-26)
+
+- New Ada units: `Chess.Rules` (insufficient material, "can this side still mate"), `Chess.Fitness` (terms, default weights, seeded jitter, weight hash, `Evaluate`). `Chess.Game` rewritten: per-ply info (think ms, Auto, legal count, score, top 3 candidates with SAN + score, term breakdown), Zobrist key history for repetitions, claims, promotion pending → `Promote`.
+- Fitness v1 terms (order = ABI and file order): material, pawn advance, pawn capture (bonus even when recaptured — the pawn-honour rule), centre pawns d/e and knight development in the first 4 own moves, king pressure (attacks near the enemy king), king confinement (fewer enemy king moves), check, hinder mobility (fewer enemy replies), hinder development (enemy minors still at home), hanging (worst loss of a non-pawn piece; pawns exempt), promotion, mate, draw (avoid a draw when ahead or level, seek it when behind). Weights are integers in hundredths of a centipawn per unit; defaults in `Chess.Fitness.Default_Weights`. Each side gets ±5 % seeded jitter (mate excluded) so White and Black differ; weights and their 64-bit hash are in F9 and the per-side files.
+- Auto: scores every legal move after making it (1 ply), always plays a mate in one, ties broken by the game's seeded RNG; engine panel shows `7...Nxb5 (1 of 6)`, `fitness <score>` and the top 3 candidates.
+- Draw rules: stalemate; threefold and 50-move claimable (Claim draw button for a human side to move; Auto claims at its turn); fivefold, 75-move and dead position end the game automatically; flag fall is a draw when the opponent has no mating material. Repetition uses the Zobrist key history since the last irreversible move; the en-passant key counts only when an enemy pawn stands beside the pushed pawn (pins ignored).
+- Result `1-0` / `0-1` / `½-½` + reason in the status box and at the end of the move list. The 1,024-ply cap is gone; a 12,000-ply safety stop remains (unreachable in practice: the 75-move rule and fivefold end games first).
+- Per-side files: on ⏸ and at game end White and Black each download `ada-chess-w|b-v0.3-s<seed>-p<plies>.json`, compact JSON with the poncelet-report v1 fields; `custom` holds side, result, reason, clock left, weights + hash, term keys and one row per own move `[ply, think_ms, n_legal, san, score, "san score|…", terms]` (human moves: first four fields). About 1 KB per 3 own moves.
+- Deviations: think time is the clock time used for the move, which includes the 0.5 s Auto pacing (there is no search yet). The "hanging" term is a static exchange approximation (attacker count + cheapest attacker), not a full SEE. No resign (deferred). The browser may ask once to allow multiple downloads at game end. 1-ply play has a clear first-move edge (50 native games: 34 White wins, 5 Black, 11 draws; average 76 plies).

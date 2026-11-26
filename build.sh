@@ -37,7 +37,8 @@ FLAGS="-c --target=wasm32 -O2 -gnat2022 -gnatwa -gnatwe -gnatw.X -gnatp --RTS=$R
 for F in ../../src/chess.ads ../../src/chess-types.ads \
          ../../src/chess-zobrist.adb ../../src/chess-random.adb \
          ../../src/chess-board.adb ../../src/chess-movegen.adb \
-         ../../src/chess-notation.adb ../../src/chess-game.adb \
+         ../../src/chess-notation.adb ../../src/chess-rules.adb \
+        ../../src/chess-fitness.adb ../../src/chess-game.adb \
          ../../src/chess-api.adb; do
   "$CC" $FLAGS -I../../src "$F"
 done
@@ -47,7 +48,9 @@ EXPORTS="ce_init ce_new_game ce_piece_at ce_side_to_move ce_in_check \
 ce_king_square ce_fen_len ce_san ce_text_ptr ce_hash_hi ce_hash_lo ce_version \
 ce_set_auto ce_toggle_run ce_running ce_tick ce_click ce_selected ce_is_target \
 ce_clock ce_status ce_plies ce_view_ply ce_nav ce_last_from ce_last_to \
-ce_legal_count ce_seed"
+ce_legal_count ce_seed ce_result ce_can_claim ce_claim ce_pending_promo ce_promote \
+ce_term_count ce_weight ce_weights_hash_hi ce_weights_hash_lo ce_ply_think ce_ply_auto \
+ce_ply_legal ce_ply_score ce_ply_term ce_ply_cands ce_ply_cand_san ce_ply_cand_score"
 set --
 for E in $EXPORTS; do set -- "$@" "--export=$E"; done
 "$LD" --no-entry --allow-undefined --strip-all "$@" \

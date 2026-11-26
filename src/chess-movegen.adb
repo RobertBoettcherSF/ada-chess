@@ -256,12 +256,23 @@ package body Chess.Movegen is
       end if;
       Clear_Rights (M.From);
       Clear_Rights (M.To);
+      --  En-passant target only when an enemy pawn stands beside the
+      --  pushed pawn, so repetition keys match FIDE (pins are ignored).
+      P.Has_EP := False;
       if M.Kind = Double_Push then
-         P.Has_EP := True;
-         P.EP := Square ((Integer (M.From) + Integer (M.To)) / 2);
-         K := K xor EP_Key (File_Of (P.EP));
-      else
-         P.Has_EP := False;
+         declare
+            Enemy_Pawn : constant Piece := Make_Piece (Opponent (Us), Pawn);
+            L : constant Integer := Integer (M.To) - 1;
+            R : constant Integer := Integer (M.To) + 1;
+         begin
+            if (Valid (L) and then P.Cells (Square (L)) = Enemy_Pawn)
+              or else (Valid (R) and then P.Cells (Square (R)) = Enemy_Pawn)
+            then
+               P.Has_EP := True;
+               P.EP := Square ((Integer (M.From) + Integer (M.To)) / 2);
+               K := K xor EP_Key (File_Of (P.EP));
+            end if;
+         end;
       end if;
       if Kind_Of (Moving) = Pawn or else U.Captured /= Empty then
          P.Halfmove := 0;

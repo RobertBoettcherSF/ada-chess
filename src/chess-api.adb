@@ -2,6 +2,8 @@ with Chess.Types; use Chess.Types;
 with Chess.Board;
 with Chess.Notation;
 with Chess.Movegen;
+with Chess.Fitness; use Chess.Fitness;
+with Chess.Game;
 
 package body Chess.API is
 
@@ -117,6 +119,91 @@ package body Chess.API is
 
    function Plies return Integer_32 is (Integer_32 (G.Plies));
 
+   function Result return Integer_32 is
+     (Chess.Game.Result_Kind'Pos (Chess.Game.Result_Of (G.Status)));
+
+   function Can_Claim return Integer_32 is
+     (if Chess.Game.Can_Claim (G) then 1 else 0);
+
+   procedure Claim is
+   begin
+      Chess.Game.Claim_Draw (G);
+   end Claim;
+
+   function Pending_Promotion return Integer_32 is (Integer_32 (G.Promo_To));
+
+   function Promote (Choice : Integer_32) return Integer_32 is
+      Changed : Boolean := False;
+   begin
+      if Choice in 1 .. 4 then
+         Chess.Game.Promote
+           (G, (case Choice is when 1 => Queen, when 2 => Rook,
+                               when 3 => Bishop, when others => Knight), Changed);
+      end if;
+      return (if Changed then 1 else 0);
+   end Promote;
+
+   function Side_Of (Side : Integer_32) return Color is
+     (if Side = 0 then White else Black);
+
+   function Term_Count return Integer_32 is (Term'Pos (Term'Last) + 1);
+
+   function Valid_Term (T : Integer_32) return Boolean is
+     (T in 0 .. Term_Count - 1);
+
+   function Weight (Side : Integer_32; T : Integer_32) return Integer_32 is
+     (if Valid_Term (T) then Integer_32 (G.W (Side_Of (Side)) (Term'Val (T))) else 0);
+
+   function Weights_Hash_Hi (Side : Integer_32) return Unsigned_32 is
+     (Unsigned_32 (Shift_Right (Hash (G.W (Side_Of (Side))), 32)));
+
+   function Weights_Hash_Lo (Side : Integer_32) return Unsigned_32 is
+     (Unsigned_32 (Hash (G.W (Side_Of (Side))) and 16#FFFF_FFFF#));
+
+   function Valid_Ply (N : Integer_32) return Boolean is
+     (N >= 1 and then N <= Integer_32 (G.Plies));
+
+   function Ply_Think (N : Integer_32) return Integer_32 is
+     (if Valid_Ply (N) then Integer_32 (G.Infos (Positive (N)).Think_Ms) else 0);
+
+   function Ply_Auto (N : Integer_32) return Integer_32 is
+     (if Valid_Ply (N) and then G.Infos (Positive (N)).Auto then 1 else 0);
+
+   function Ply_Legal (N : Integer_32) return Integer_32 is
+     (if Valid_Ply (N) then Integer_32 (G.Infos (Positive (N)).N_Legal) else 0);
+
+   function Ply_Score (N : Integer_32) return Integer_32 is
+     (if Valid_Ply (N) then Integer_32 (G.Infos (Positive (N)).Score) else 0);
+
+   function Ply_Term (N : Integer_32; T : Integer_32) return Integer_32 is
+     (if Valid_Ply (N) and then Valid_Term (T)
+      then Integer_32 (G.Infos (Positive (N)).Values (Term'Val (T))) else 0);
+
+   function Ply_Cands (N : Integer_32) return Integer_32 is
+     (if Valid_Ply (N) then Integer_32 (G.Infos (Positive (N)).N_Cands) else 0);
+
+   function Valid_Cand (N, K : Integer_32) return Boolean is
+     (Valid_Ply (N) and then K >= 1 and then K <= Integer_32 (G.Infos (Positive (N)).N_Cands));
+
+   function Ply_Cand_SAN (N : Integer_32; K : Integer_32) return Integer_32 is
+   begin
+      if not Valid_Cand (N, K) then
+         return 0;
+      end if;
+      declare
+         S : constant Chess.Notation.SAN_Text :=
+           G.Infos (Positive (N)).Cands (Positive (K)).SAN;
+      begin
+         for J in 1 .. S.Len loop
+            Text (J) := S.Data (J);
+         end loop;
+         return Integer_32 (S.Len);
+      end;
+   end Ply_Cand_SAN;
+
+   function Ply_Cand_Score (N : Integer_32; K : Integer_32) return Integer_32 is
+     (if Valid_Cand (N, K) then Integer_32 (G.Infos (Positive (N)).Cands (Positive (K)).Score) else 0);
+
    function View_Ply return Integer_32 is (Integer_32 (G.View_Ply));
 
    procedure Navigate (Cmd : Integer_32) is
@@ -137,6 +224,5 @@ package body Chess.API is
    function Seed return Integer_32 is
      (Integer_32 (G.Seed and 16#7FFF_FFFF#));
 
-   function State return Chess.Game.Game_State is (G);
 
 end Chess.API;

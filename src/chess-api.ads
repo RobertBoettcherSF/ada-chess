@@ -3,7 +3,6 @@
 --  code runs. Board queries read the view position (the replay ply).
 with System;
 with Interfaces; use Interfaces;
-with Chess.Game;
 
 package Chess.API is
 
@@ -75,9 +74,70 @@ package Chess.API is
      with Export, Convention => C, External_Name => "ce_clock";
 
    --  0 ongoing, 1 white mates, 2 black mates, 3 stalemate,
-   --  4 white lost on time, 5 black lost on time, 6 ply limit.
+   --  4 white lost on time, 5 black lost on time, 6 threefold (claimed),
+   --  7 fifty-move (claimed), 8 fivefold, 9 seventy-five-move,
+   --  10 dead position, 11 flag fall but the opponent cannot mate,
+   --  12 ply limit (safety stop).
    function Status return Integer_32
      with Export, Convention => C, External_Name => "ce_status";
+
+   --  0 none, 1 = 1-0, 2 = 0-1, 3 = draw.
+   function Result return Integer_32
+     with Export, Convention => C, External_Name => "ce_result";
+
+   --  1 if the side to move may claim a draw (threefold or 50 moves).
+   function Can_Claim return Integer_32
+     with Export, Convention => C, External_Name => "ce_can_claim";
+
+   procedure Claim
+     with Export, Convention => C, External_Name => "ce_claim";
+
+   --  Square waiting for a promotion choice, or -1.
+   function Pending_Promotion return Integer_32
+     with Export, Convention => C, External_Name => "ce_pending_promo";
+
+   --  1 queen, 2 rook, 3 bishop, 4 knight; returns 1 if the move was made.
+   function Promote (Choice : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_promote";
+
+   --  Fitness weights (terms in Chess.Fitness order).
+   function Term_Count return Integer_32
+     with Export, Convention => C, External_Name => "ce_term_count";
+
+   function Weight (Side : Integer_32; T : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_weight";
+
+   function Weights_Hash_Hi (Side : Integer_32) return Unsigned_32
+     with Export, Convention => C, External_Name => "ce_weights_hash_hi";
+
+   function Weights_Hash_Lo (Side : Integer_32) return Unsigned_32
+     with Export, Convention => C, External_Name => "ce_weights_hash_lo";
+
+   --  What happened on ply N (1-based).
+   function Ply_Think (N : Integer_32) return Integer_32   --  ms of clock used
+     with Export, Convention => C, External_Name => "ce_ply_think";
+
+   function Ply_Auto (N : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_auto";
+
+   function Ply_Legal (N : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_legal";
+
+   function Ply_Score (N : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_score";
+
+   function Ply_Term (N : Integer_32; T : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_term";
+
+   function Ply_Cands (N : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_cands";
+
+   --  SAN of candidate K of ply N as bytes at Text_Ptr; returns the length.
+   function Ply_Cand_SAN (N : Integer_32; K : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_cand_san";
+
+   function Ply_Cand_Score (N : Integer_32; K : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_cand_score";
 
    function Plies return Integer_32
      with Export, Convention => C, External_Name => "ce_plies";
@@ -102,7 +162,5 @@ package Chess.API is
    function Seed return Integer_32
      with Export, Convention => C, External_Name => "ce_seed";
 
-   --  Ada-side view for native tests.
-   function State return Chess.Game.Game_State;
 
 end Chess.API;

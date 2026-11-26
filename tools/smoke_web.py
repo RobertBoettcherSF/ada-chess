@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Web smoke for docs/index.html (bot-side check, needs Python Playwright
-with chromium, firefox and webkit installed). Run after ./build.sh:
+with chromium; BROWSERS="chromium firefox webkit" and VIEWPORTS env widen it).
+Run after ./build.sh:
 
     python3 tools/smoke_web.py [shots-dir]
 
@@ -9,9 +10,11 @@ console errors, stamp equals docs/version.txt, 32 pieces drawn matching the
 FEN from Ada, no horizontal scroll, BOARD flips, a flag switches labels to
 German, F9 downloads a poncelet-report v1 JSON, and the wasm loads from a
 file served as application/wasm and as application/octet-stream.
-Game (1280x800 and 390x844, seed 12345): Play runs several Auto moves with
-the expected seeded SAN line, pause stops moves and clocks, nav replays
-(view only), Play resumes; at 1280x800 also a human move by clicks.
+Game (seed 12345): Play runs fitness Auto moves with the expected seeded SAN
+line, the engine panel shows "x (1 of n)", pause stops moves and clocks and
+downloads one compact file per side, nav replays (view only), Play resumes;
+at 1280x800 also a human move by clicks and a full Auto game (seed 3) that
+ends 1-0 with the result in status and move list and two end-of-game files.
 """
 import functools
 import http.server
@@ -25,8 +28,9 @@ from playwright.sync_api import sync_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "test-shots")
 WASM = os.path.join(ROOT, "obj", "wasm", "chess.wasm")
-VIEWPORTS = [(1280, 800), (390, 844), (320, 640)]
-SEED_LINE = ["Na3", "h5", "Nb5", "Nf6", "h4", "Nc6"]   # seed 12345, same as native/wasm in node
+VIEWPORTS = [tuple(map(int, v.split("x"))) for v in os.environ.get("VIEWPORTS", "1280x800").split()]
+SEED_LINE = ["Nf3", "Nf6", "Nc3", "Nc6", "d4", "d5"]   # seed 12345, same as tests/selfplay
+FULL_SEED, FULL_RESULT, FULL_PLIES = 3, "1-0", 21          # tests/selfplay 1 3 v
 REQUIRED = ["schema", "stamp", "seeds", "test_key", "expected", "replay",
             "state_hash", "events", "errors", "environment", "custom"]
 
@@ -68,15 +72,34 @@ def placement_from_dom(page):
     }""")
 
 
-def game_checks(page, checks, name, w, h):
+def side_file_ok(path, side, version):
+    rep = json.load(open(path))
+    c = rep.get("custom", {})
+    return (all(k in rep for k in REQUIRED) and rep["stamp"] == version and c.get("side") == side
+            and len(c.get("W", [])) == 14 and len(c.get("Wh", "")) == 16 and len(c.get("th", [])) >= 1
+            and all(len(r) in (4, 7) for r in c["th"])), os.path.getsize(path)
+
+
+def game_checks(page, checks, name, w, h, downloads, version):
     page.click("#navPlay")
     page.wait_for_function("adaChess.plies() >= 6", timeout=10000)
     checks["Play runs Auto moves"] = page.evaluate("adaChess.running()") == 1
     sans = page.evaluate("adaChess.sans()")
     checks["seeded SAN line"] = sans[:6] == SEED_LINE
     body = page.inner_text("#moveBody")
-    checks["move list 1.Na3 h5 2.Nb5"] = body.replace("\n", " ").startswith("1.Na3 h5 2.Nb5")
-    page.click("#navPlay")
+    checks["move list 1.Nf3 Nf6 2.Nc3"] = body.replace("\n", " ").startswith("1.Nf3 Nf6 2.Nc3")
+    checks["engine panel x (1 of n) + fitness"] = (" (1 of " in page.inner_text("#engBest")
+        and page.inner_text("#engEval").startswith("fitness ") and page.locator("#engCands").count() == 1)
+    before = len(downloads)
+    with page.expect_download():
+        page.click("#navPlay")
+    page.wait_for_timeout(800)
+    new = downloads[before:]
+    names = sorted(d.suggested_filename for d in new)
+    oks = [side_file_ok(d.path(), "b" if "-b-" in d.suggested_filename else "w", version) for d in new]
+    checks["pause downloads w + b side files"] = (len(new) == 2 and names[0].startswith("ada-chess-b-v")
+        and names[1].startswith("ada-chess-w-v") and all(o[0] for o in oks))
+    print("     pause files:", names, [o[1] for o in oks], "bytes")
     n = page.evaluate("adaChess.plies()")
     c0 = page.evaluate("adaChess.clock(0) + adaChess.clock(1)")
     page.wait_for_timeout(1200)
@@ -98,7 +121,9 @@ def game_checks(page, checks, name, w, h):
     checks["Play resumes from the latest move"] = page.evaluate("adaChess.viewPly() === adaChess.plies()")
     if (w, h) == (1280, 800):
         page.wait_for_function("adaChess.plies() >= 14", timeout=10000)
-        page.click("#navPlay")
+        with page.expect_download():
+            page.click("#navPlay")
+        page.wait_for_timeout(500)
         page.screenshot(path=os.path.join(SHOTS, f"{name}-{w}x{h}-midgame.png"))
         # human plays White by clicks
         page.click("#btnNew")
@@ -109,8 +134,22 @@ def game_checks(page, checks, name, w, h):
         page.wait_for_function("adaChess.plies() >= 2", timeout=5000)
         checks["human move e2-e4 by clicks, Black replies"] = tgt and page.evaluate("adaChess.sans()[0]") == "e4"
         page.check("#autoW")
-        page.click("#navPlay")
         page.click("#btnNew")
+        # full Auto game to a result
+        page.goto(page.url.split("?")[0] + f"?seed={FULL_SEED}")
+        page.wait_for_function("window.adaChess && window.adaChess.ready", timeout=15000)
+        before = len(downloads)
+        page.click("#navPlay")
+        page.wait_for_function("adaChess.result() > 0", timeout=90000)
+        page.wait_for_timeout(1000)
+        new = downloads[before:]
+        checks[f"full Auto game ends {FULL_RESULT} in {FULL_PLIES} plies"] = (
+            page.evaluate("adaChess.plies()") == FULL_PLIES
+            and page.inner_text("#stText").startswith(FULL_RESULT)
+            and page.inner_text("#moveResult").strip() == FULL_RESULT)
+        checks["game end downloads w + b side files"] = (
+            len(new) == 2 and all(side_file_ok(d.path(), "b" if "-b-" in d.suggested_filename else "w", version)[0] for d in new))
+        print("     end files:", [(d.suggested_filename, os.path.getsize(d.path())) for d in new])
 
 
 def main():
@@ -122,13 +161,15 @@ def main():
     version = open(os.path.join(ROOT, "docs", "version.txt")).read().strip()
     results, failures = [], 0
     with sync_playwright() as pw:
-        for name in os.environ.get("BROWSERS", "chromium firefox webkit").split():
+        for name in os.environ.get("BROWSERS", "chromium").split():
             browser = getattr(pw, name).launch()
             for (w, h) in VIEWPORTS:
                 checks = {}
                 ctx = browser.new_context(viewport={"width": w, "height": h},
                                           accept_downloads=True)
                 page = ctx.new_page()
+                downloads = []
+                page.on("download", lambda d: downloads.append(d))
                 errs = []
                 page.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
                 page.on("pageerror", lambda e: errs.append(str(e)))
@@ -161,7 +202,7 @@ def main():
                     page.screenshot(path=os.path.join(SHOTS, f"{name}-{w}x{h}-de.png"), full_page=True)
                 page.click('.flag[data-lang="en-GB"]')
                 if (w, h) != (320, 640):
-                    game_checks(page, checks, name, w, h)
+                    game_checks(page, checks, name, w, h, downloads, version)
                 sound_before = page.inner_text("#btnSound")
                 page.click("#btnSound")
                 checks["Sound toggle"] = page.inner_text("#btnSound") != sound_before

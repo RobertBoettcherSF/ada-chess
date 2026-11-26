@@ -14,3 +14,5 @@ Ticked for items 1–2 (`Chess`, `Chess.Types`, `Chess.Zobrist`, `Chess.Random`,
 - [x] Functions have no side effects; pass world and RNG state in; no hidden globals (the one game state is owned by `Chess.API`, set by `ce_init`)
 - [x] Fixed point where native and wasm results must match; no `Math.random` or wall-clock in rules (integers only; the RNG state lives in the game record and is seeded by the host; the clock only counts elapsed ms passed in by the host)
 - [x] English identifiers
+
+Checked again for v0.3 (`Chess.Rules`, `Chess.Fitness`, new `Chess.Game`): same subset; the only heap use is the native-only `tests/selfplay.adb` runner, outside `src/`.

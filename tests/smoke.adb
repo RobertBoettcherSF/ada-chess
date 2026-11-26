@@ -12,6 +12,8 @@ with Chess.Notation; use Chess.Notation;
 with Chess.Game;     use Chess.Game;
 with Chess.Random;
 with Chess.Zobrist;
+with Chess.Fitness;  use Chess.Fitness;
+with Chess.Rules;
 
 procedure Smoke is
 
@@ -128,7 +130,8 @@ begin
       Generate_Legal (Q, L);
       Check (L.Count = 20 and then not In_Check (Q, White), "20 legal moves at the start");
       Make_Move (Q, L.Items (Find (L, 16#14#, 16#34#, Empty)), U);
-      Check (Q.Has_EP and then Q.Key = Full_Key (Q), "e4 sets en passant and keeps the key");
+      Check (not Q.Has_EP and then Q.Key = Full_Key (Q),
+             "e4 sets no en-passant square without an enemy pawn beside it; key kept");
       Unmake_Move (Q, (From => 16#14#, To => 16#34#, Kind => Double_Push, Promo => Empty), U);
       Check (Q = Start, "unmake restores the position");
    end;
@@ -214,13 +217,101 @@ begin
       Toggle_Run (G);
       Tick (G, 5_000, Changed);
       Check (not G.Running and then G.Plies = 10, "pause stops moves and clocks");
+      --  Fitness choices.
+      declare
+         Index : Positive;
+         Info  : Ply_Info;
+         Sum   : Integer := 0;
+         function Chosen (Line : String) return String is
+            T : SAN_Text;
+         begin
+            New_Game (G, 7, 600_000);
+            if Line'Length > 0 and then not Play_Line (G, Line) then
+               return "?";
+            end if;
+            Choose (G, Index, Info);
+            To_SAN (G.Current, G.Legal, G.Legal.Items (Index), T);
+            return T.Data (1 .. T.Len);
+         end Chosen;
+         First_Move : constant String := Chosen ("");
+      begin
+         Put_Line ("     opening choice: " & First_Move);
+         Check (First_Move = "e4" or else First_Move = "d4" or else First_Move = "Nf3"
+                or else First_Move = "Nc3", "fitness opens with e4, d4, Nf3 or Nc3");
+         for T in Term loop
+            Sum := Sum + Info.Values (T);
+         end loop;
+         Check (Info.Auto and then Info.N_Cands = Max_Cands and then Sum = Info.Score
+                and then Info.Cands (1).Score = Info.Score, "candidates and term breakdown add up");
+         Check (Chosen ("e4 Nf6 Nc3 Ng4") = "Qxg4", "fitness takes a free knight (Qxg4)");
+         Check (Chosen ("f3 e5 g4") = "Qh4#", "always plays mate in one (Qh4#)");
+         New_Game (G, 7, 600_000);
+         Check (G.W (White) /= G.W (Black)
+                and then (for all T in Term =>
+                            abs (G.W (White) (T) - Default_Weights (T)) <= abs Default_Weights (T) / 20 + 1),
+                "seeded jitter: White and Black weights differ, within 5 %");
+      end;
+      --  Draw rules.
+      New_Game (G, 7, 600_000);
+      Check (Play_Line (G, "Nf3 Nf6 Ng1 Ng8") and then not Can_Claim (G)
+             and then Play_Line (G, "Nf3 Nf6 Ng1 Ng8") and then Can_Claim (G),
+             "threefold repetition becomes claimable");
+      Claim_Draw (G);
+      Check (G.Status = Draw_Threefold and then Result_Of (G.Status) = Drawn, "threefold claimed: draw");
+      New_Game (G, 7, 600_000);
+      Check (Play_Line (G, "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8")
+             and then G.Status = Draw_Fivefold, "fivefold repetition ends the game");
+      New_Game (G, 7, 600_000);
+      G.Current.Halfmove := 99;
+      Check (Play_Line (G, "Nf3") and then Can_Claim (G), "50-move rule claimable");
+      Claim_Draw (G);
+      Check (G.Status = Draw_Fifty, "50-move rule claimed: draw");
+      New_Game (G, 7, 600_000);
+      G.Current.Halfmove := 149;
+      Check (Play_Line (G, "Nf3") and then G.Status = Draw_Seventy_Five, "75-move rule ends the game");
+      declare
+         function Dead (FEN : String) return Boolean is
+            Q : Position;
+            S : FEN_Status;
+         begin
+            Set_FEN (FEN, Q, S);
+            return S = OK and then Chess.Rules.Insufficient_Material (Q);
+         end Dead;
+         function Mates (FEN : String; C : Color) return Boolean is
+            Q : Position;
+            S : FEN_Status;
+         begin
+            Set_FEN (FEN, Q, S);
+            return S = OK and then Chess.Rules.Can_Mate (Q, C);
+         end Mates;
+      begin
+         Check (Dead ("8/8/8/4k3/8/8/8/4K3 w - - 0 1") and then Dead ("8/8/8/4k3/8/8/8/4KN2 w - - 0 1")
+                and then Dead ("8/8/8/4k3/5b2/8/8/2B1K3 w - - 0 1")
+                and then not Dead ("8/8/8/4kb2/8/8/8/2B1K3 w - - 0 1")
+                and then not Dead ("8/8/8/4k3/8/8/4P3/4K3 w - - 0 1"),
+                "dead positions: K-K, KN-K, KB-KB same colour; not opposite bishops or a pawn");
+         Check (Mates ("8/8/8/4k3/8/8/8/R3K3 w - - 0 1", White)
+                and then not Mates ("8/8/8/4k3/8/8/8/R3K3 w - - 0 1", Black)
+                and then not Mates ("8/8/8/4k3/8/8/8/N3K3 w - - 0 1", White)
+                and then Mates ("8/8/4p3/4k3/8/8/8/N3K3 w - - 0 1", White),
+                "flag fall: who can still mate");
+      end;
+      --  Promotion choice for a human.
+      New_Game (G, 7, 600_000);
+      Check (Play_Line (G, "a4 b5 axb5 a6 bxa6 Bb7 axb7 Nc6"), "line to a promotion");
+      Set_Auto (G, White, False);
+      Click (G, 16#61#, Changed);
+      Click (G, 16#70#, Changed);
+      Check (G.Promo_To = 16#70# and then G.Plies = 8, "promotion waits for a choice");
+      Promote (G, Knight, Changed);
+      Check (G.Plies = 9 and then SAN_Of (G, 9) = "bxa8=N", "under-promotion bxa8=N by choice");
       --  Flag fall.
       New_Game (G, 1, 1_000);
       Set_Auto (G, White, False);
       Toggle_Run (G);
       Tick (G, 1_500, Changed);
-      Check (G.Status = White_Flag_Fall and then G.Clock (White) = 0 and then Changed,
-             "flag fall: White loses on time");
+      Check (G.Status = White_Flag_Fall and then G.Clock (White) = 0 and then Changed
+             and then Result_Of (G.Status) = Black_Wins, "flag fall: White loses on time");
    end;
 
    --  Chess.API
@@ -256,7 +347,9 @@ begin
            or Unsigned_64 (Chess.API.Hash_Lo)) = Board_Hash (Start),
           "API hash halves");
    Check (Chess.API.Version = Chess.Version_Major * 100 + Chess.Version_Minor, "API version");
-   Check (Is_Valid (Chess.API.State.Current), "API position valid");
+   Check (Chess.API.Term_Count = 14 and then Chess.API.Result = 0
+          and then Chess.API.Can_Claim = 0 and then Chess.API.Pending_Promotion = -1,
+          "API terms, result, claim, promotion");
 
    if Failures = 0 then
       Put_Line ("SMOKE OK");

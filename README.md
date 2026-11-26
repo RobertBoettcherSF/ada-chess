@@ -4,7 +4,7 @@ A chess engine in Plain Ada (SPARK-ready), compiled to WebAssembly, with a brows
 
 - Live: https://robertboettchersf.github.io/ada-chess/
 - Design: [docs/DESIGN.md](docs/DESIGN.md)
-- Status: **item 2 of 13** — legal moves, perft, ▶/⏸ with random Auto moves (placeholder), human moves by click, clocks, SAN move list, replay. Full draw rules, settings and the real engine arrive in later items.
+- Status: **item 3 of 13** — legal moves, perft, ▶/⏸ with fitness-v1 Auto players (best 1-ply move, mate in one always), human moves by click with a promotion picker, clocks, SAN move list with result, replay, all draw rules, and one compact report file per side on ⏸ and at game end. Settings, search and weight evolution arrive in later items.
 
 The layout is inspired by Fritz 5 (ChessBase). No ChessBase artwork, fonts or other assets are used; pieces are Unicode glyphs.
 
@@ -14,6 +14,7 @@ Native smoke and perft (GNAT 12.3 or 14 and gprbuild on the PATH; contracts on, 
 
 ```
 ./test.sh
+./obj/tests/selfplay 10 1 v    # 10 seeded Auto-vs-Auto games (seeds 1..10), with move lists
 ```
 
 WebAssembly page (needs AdaWebPack 24 at `~/toolchains/adawebpack-24`, or set `ADAWEBPACK`; the script never downloads it):
