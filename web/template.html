@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ada-chess</title>
+<style>
+:root {
+  --sq: min(64px, calc((100vh - 230px) / 8));
+  --win: #d4d0c8; --hi: #ffffff; --lo: #808080; --dk: #404040;
+  --light: #f0dcb4; --dark: #b4875a; --pink: #ff00ff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #9a9a9a; font: 14px/1.3 Tahoma, Verdana, "DejaVu Sans", Arial, sans-serif; color: #000; }
+button { font: inherit; }
+.raised { background: var(--win); border: 2px solid; border-color: var(--hi) var(--dk) var(--dk) var(--hi); }
+.sunken { background: var(--win); border: 2px solid; border-color: var(--lo) var(--hi) var(--hi) var(--lo); }
+#app { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 10px;
+  max-width: 1060px; margin: 8px auto; padding: 10px; }
+#left { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#boardwrap { padding: 4px; }
+#board { display: grid; grid-template-columns: repeat(8, var(--sq)); grid-template-rows: repeat(8, var(--sq));
+  position: relative; transition: opacity .15s; border: 1px solid #000; }
+#board.fading { opacity: .25; }
+.sq { position: relative; display: flex; align-items: center; justify-content: center; user-select: none; }
+.sq.l { background: var(--light); } .sq.d { background: var(--dark); }
+.pc { font-family: "DejaVu Sans", "Segoe UI Symbol", "Noto Sans Symbols2", "Arial Unicode MS", serif;
+  font-size: calc(var(--sq) * .78); line-height: 1; }
+.pc.w { color: #fff; -webkit-text-stroke: 1.2px #000; paint-order: stroke fill; text-shadow: 0 0 1px #000; }
+.pc.b { color: #000; }
+.co { position: absolute; font-size: max(9px, calc(var(--sq) * .17)); opacity: .75; pointer-events: none; }
+.co.f { right: 2px; bottom: 1px; } .co.r { left: 2px; top: 1px; }
+.sq.l .co { color: var(--dark); } .sq.d .co { color: var(--light); }
+#nav { display: flex; gap: 0; }
+#nav button { width: 38px; height: 32px; padding: 0; font-size: 16px; }
+#nav button:disabled { color: #808080; }
+#status { width: calc(var(--sq) * 8 + 10px); min-height: 56px; padding: 6px 8px; }
+#status .fen { font: 11px/1.2 "DejaVu Sans Mono", Consolas, monospace; color: #333; word-break: break-all; margin-top: 3px; }
+#right { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+#clocks { display: flex; align-items: center; justify-content: space-around; padding: 10px 8px; gap: 6px; }
+.ind { width: 10px; height: 10px; border: 1px solid #000; background: transparent; flex: none; }
+.ind.on { background: #000; box-shadow: 0 0 0 2px var(--win), 0 0 0 3px #000; }
+.clock { background: #000; font: bold 30px/1 "DejaVu Sans Mono", Consolas, "Courier New", monospace;
+  padding: 8px 12px; border: 2px solid; border-color: var(--lo) var(--hi) var(--hi) var(--lo); letter-spacing: 1px; }
+.clock.w { color: #ffff00; } .clock.b { color: #00e000; }
+#moves { flex: 1; min-height: 190px; display: flex; flex-direction: column; background: #c8c8c8; }
+#moves .hd { text-align: center; padding: 4px; background: var(--win); border-bottom: 1px solid var(--lo); }
+#moves .hd b { display: block; }
+#moves .body { flex: 1; padding: 6px 8px; overflow-y: auto; color: #555; }
+#engine { padding: 10px; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: start; }
+#engine .box { padding: 3px 8px; text-align: center; }
+#engine .name { font-weight: bold; }
+#engine .best { grid-column: 1; text-align: center; }
+#engine .line { grid-column: 1 / span 2; min-height: 70px; padding: 6px 10px; text-align: left; }
+#bar { grid-column: 1 / span 2; display: flex; align-items: stretch; gap: 4px; padding: 2px; }
+#bar .cmd { display: flex; align-items: center; gap: 6px; padding: 2px 10px 2px 6px; font-size: 12px; font-weight: bold; cursor: pointer; }
+.cmd svg { width: 26px; height: 22px; }
+#pink { flex: 1; background: var(--pink); display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 4px 10px; }
+#pink label { display: flex; align-items: center; gap: 4px; font-weight: bold; background: #fff; padding: 2px 8px; border: 1px solid #000; cursor: pointer; }
+#pink .hint { font-size: 11px; color: #fff; text-shadow: 0 0 2px #000; }
+#pink .tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+#pink .tools button { padding: 2px 8px; }
+.flag { width: 28px; height: 20px; padding: 0 !important; border: 1px solid #000; display: block; cursor: pointer; background: none; }
+.flag svg { width: 100%; height: 100%; display: block; }
+.flag[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 1px; }
+#foot { text-align: center; font-size: 12px; color: #222; padding-bottom: 10px; }
+#foot code { background: #e8e8e8; padding: 1px 5px; }
+#banner { display: none; background: #ffffc0; border-bottom: 2px solid #c0a000; padding: 6px 10px; text-align: center; }
+#banner.show { display: block; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; align-items: center; justify-content: center; z-index: 10; }
+.modal.show { display: flex; }
+.dlg { width: min(460px, 94vw); padding: 0; }
+.dlg .tt { background: #000080; color: #fff; font-weight: bold; padding: 3px 6px; }
+.dlg .bd { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.dlg textarea { width: 100%; min-height: 80px; font: inherit; }
+.dlg .bt { display: flex; justify-content: flex-end; gap: 8px; }
+.dlg .bt button { min-width: 90px; }
+@media (max-width: 899px) {
+  :root { --sq: min(56px, calc((100vw - 32px) / 8)); }
+  #app { grid-template-columns: 1fr; padding: 6px; gap: 8px; margin: 0 auto; }
+  #bar { grid-column: 1; flex-wrap: wrap; }
+  #pink { flex-basis: 100%; }
+  .clock { font-size: 22px; padding: 6px 8px; }
+  #moves { min-height: 120px; }
+  #status { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div id="banner" role="status"><span data-t="newer"></span> <a id="reload" href="#" data-t="reload"></a></div>
+<div id="app" class="raised">
+  <div id="left">
+    <div id="boardwrap" class="sunken"><div id="board" role="grid" aria-label="Chessboard"></div></div>
+    <div id="nav" class="raised">
+      <button id="navStart" disabled data-title="navStart">|&#9664;</button>
+      <button id="navBack" disabled data-title="navBack">&#9664;</button>
+      <button id="navPlay" disabled data-title="navPlay">&#9654;&#10074;</button>
+      <button id="navFwd" disabled data-title="navFwd">&#9654;</button>
+      <button id="navEnd" disabled data-title="navEnd">&#9654;|</button>
+    </div>
+    <div id="status" class="sunken" aria-live="polite"><div id="stText"></div><div class="fen" id="stFen"></div></div>
+  </div>
+  <div id="right">
+    <div id="clocks" class="sunken">
+      <span class="ind w" id="indW"></span><div class="clock w" id="clkW" aria-label="White clock">0:10:00</div>
+      <div class="clock b" id="clkB" aria-label="Black clock">0:10:00</div><span class="ind" id="indB"></span>
+    </div>
+    <div id="moves" class="sunken">
+      <div class="hd"><b data-t="players"></b><span id="level"></span></div>
+      <div class="body" id="moveBody" data-t="noMoves"></div>
+    </div>
+    <div id="engine" class="sunken">
+      <div class="box raised name" id="engName">ada-chess 0.1</div>
+      <div class="box raised" id="engEval">&mdash;</div>
+      <div class="box raised best" id="engBest">&mdash; (&ndash; / &ndash;)</div>
+      <div class="sunken line"><div id="engLine" data-t="enginePending"></div><div>( 00:00:00 )</div></div>
+    </div>
+  </div>
+  <div id="bar" class="raised">
+    <button class="cmd raised" id="btnExit"><svg viewBox="0 0 26 22"><rect x="3" y="2" width="12" height="18" fill="#a05030" stroke="#000"/><rect x="5" y="4" width="8" height="14" fill="#d08050"/><circle cx="11" cy="11" r="1" fill="#000"/><path d="M17 11h7M21 8l3 3-3 3" stroke="#000" fill="none" stroke-width="1.5"/></svg><span data-t="exit"></span></button>
+    <button class="cmd raised" id="btnNew"><svg viewBox="0 0 26 22"><rect x="4" y="3" width="15" height="17" fill="#fff" stroke="#000"/><path d="M7 8h9M7 11h9M7 14h6" stroke="#888"/><path d="M14 18l9-12 2 2-9 12-3 1z" fill="#c03030" stroke="#000"/></svg><span data-t="new"></span></button>
+    <button class="cmd raised" id="btnBoard"><svg viewBox="0 0 26 22"><path d="M2 14l11-8 11 8-11 7z" fill="#e8d0a0" stroke="#000"/><path d="M7.5 10l5.5 4 5.5-4M5 12l5.5 4M10 8l5.5 4" stroke="#7a5030" stroke-width="2"/></svg><span data-t="board"></span></button>
+    <div id="pink">
+      <label><input type="checkbox" id="autoW" checked> <span data-t="autoWhite"></span></label>
+      <label><input type="checkbox" id="autoB" checked> <span data-t="autoBlack"></span></label>
+      <span class="hint" data-t="autoHint"></span>
+      <span class="tools">
+        <button class="raised" id="btnDebug" data-t="debug"></button>
+        <button class="raised" id="btnSound" aria-pressed="false"></button>
+        <button class="flag" data-lang="en-GB" title="English"><svg viewBox="0 0 60 30"><rect width="60" height="30" fill="#012169"/><path d="M0 0l60 30M60 0L0 30" stroke="#fff" stroke-width="6"/><path d="M0 0l60 30M60 0L0 30" stroke="#C8102E" stroke-width="2"/><path d="M30 0v30M0 15h60" stroke="#fff" stroke-width="10"/><path d="M30 0v30M0 15h60" stroke="#C8102E" stroke-width="6"/></svg></button>
+        <button class="flag" data-lang="de" title="Deutsch"><svg viewBox="0 0 5 3"><rect width="5" height="1" fill="#000"/><rect y="1" width="5" height="1" fill="#D00"/><rect y="2" width="5" height="1" fill="#FFCE00"/></svg></button>
+        <button class="flag" data-lang="es" title="Español"><svg viewBox="0 0 4 3"><rect width="4" height="3" fill="#AA151B"/><rect y=".75" width="4" height="1.5" fill="#F1BF00"/></svg></button>
+        <button class="flag" data-lang="fr" title="Français"><svg viewBox="0 0 3 2"><rect width="1" height="2" fill="#002395"/><rect x="1" width="1" height="2" fill="#fff"/><rect x="2" width="1" height="2" fill="#ED2939"/></svg></button>
+      </span>
+    </div>
+  </div>
+</div>
+<div id="foot"><code id="stamp">__STAMP__</code> &middot; <span data-t="footNote"></span></div>
+
+<div class="modal" id="mReport" role="dialog" aria-modal="true" aria-labelledby="rpTitle">
+  <div class="dlg raised"><div class="tt" id="rpTitle" data-t="rpTitle"></div>
+    <div class="bd"><label for="rpExpected" data-t="rpPrompt"></label>
+      <textarea id="rpExpected"></textarea>
+      <div class="bt"><button class="raised" id="rpCancel" data-t="cancel"></button><button class="raised" id="rpSave" data-t="download" disabled></button></div>
+    </div></div>
+</div>
+<div class="modal" id="mConfirm" role="dialog" aria-modal="true">
+  <div class="dlg raised"><div class="tt" data-t="exit"></div>
+    <div class="bd"><div data-t="exitAsk"></div>
+      <div class="bt"><button class="raised" id="cfNo" data-t="cancel"></button><button class="raised" id="cfYes" data-t="exit"></button></div>
+    </div></div>
+</div>
+
+<script>
+"use strict";
+const STAMP = "__STAMP__";
+const WASM_B64 = "__WASM_BASE64__";
+const REPO = "RobertBoettcherSF/ada-chess";
+const PAGES = "https://robertboettchersf.github.io/ada-chess/";
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("ada-chess." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("ada-chess." + k, JSON.stringify(v)); } catch (e) { /* private mode */ } },
+};
+
+// ---- Collection for the F9 report starts at launch (D-007) ----
+const MAX_EVENTS = 200;
+const events = { items: [], dropped: 0 };
+const logs = { lines: [], dropped: 0 };
+const errors = [];
+const t0 = performance.now();
+function event(code, data) {
+  events.items.push({ t_ms: Math.round(performance.now() - t0), code, ...(data || {}) });
+  if (events.items.length > MAX_EVENTS) { events.items.shift(); events.dropped++; }
+}
+function logLine(s) {
+  logs.lines.push(s);
+  if (logs.lines.length > MAX_EVENTS) { logs.lines.shift(); logs.dropped++; }
+}
+window.addEventListener("error", (e) => errors.push({ kind: "js", message: String(e.message), file: e.filename || "", line: e.lineno || 0 }));
+window.addEventListener("unhandledrejection", (e) => errors.push({ kind: "promise", message: String(e.reason) }));
+const origError = console.error.bind(console);
+console.error = (...a) => { errors.push({ kind: "console", message: a.map(String).join(" ") }); origError(...a); };
+
+// ---- Strings (D-025: en-GB, de, es, fr) ----
+const T = {
+  "en-GB": { exit: "EXIT", new: "NEW", board: "BOARD", autoWhite: "Auto White", autoBlack: "Auto Black",
+    autoHint: "engine arrives in item 7", debug: "Debug", soundOn: "Sound on", soundOff: "Sound off",
+    whiteToMove: "White to move", blackToMove: "Black to move", ended: "Session ended. Press NEW.",
+    players: "White \u2013 Black", level: "Level", noMoves: "No moves yet.", enginePending: "Engine arrives in item 7.",
+    navStart: "Start", navBack: "Back", navPlay: "Play / pause", navFwd: "Forward", navEnd: "End",
+    rpTitle: "Debug report (F9)", rpPrompt: "What did you expect?", download: "Download", cancel: "Cancel",
+    exitAsk: "End this session? The board goes back to the start.", newer: "A newer version is available.",
+    reload: "Load it", footNote: "Plain Ada core in WebAssembly \u00b7 F9 = debug report" },
+  de: { exit: "ENDE", new: "NEU", board: "BRETT", autoWhite: "Auto Wei\u00df", autoBlack: "Auto Schwarz",
+    autoHint: "Engine folgt in Punkt 7", debug: "Debug", soundOn: "Ton an", soundOff: "Ton aus",
+    whiteToMove: "Wei\u00df am Zug", blackToMove: "Schwarz am Zug", ended: "Sitzung beendet. NEU dr\u00fccken.",
+    players: "Wei\u00df \u2013 Schwarz", level: "Stufe", noMoves: "Noch keine Z\u00fcge.", enginePending: "Engine folgt in Punkt 7.",
+    navStart: "Anfang", navBack: "Zur\u00fcck", navPlay: "Abspielen / Pause", navFwd: "Vor", navEnd: "Ende",
+    rpTitle: "Debug-Bericht (F9)", rpPrompt: "Was hast du erwartet?", download: "Herunterladen", cancel: "Abbrechen",
+    exitAsk: "Sitzung beenden? Das Brett geht zur Grundstellung zur\u00fcck.", newer: "Eine neuere Version ist verf\u00fcgbar.",
+    reload: "Laden", footNote: "Kern in Plain Ada als WebAssembly \u00b7 F9 = Debug-Bericht" },
+  es: { exit: "SALIR", new: "NUEVO", board: "TABLERO", autoWhite: "Auto Blancas", autoBlack: "Auto Negras",
+    autoHint: "el motor llega en el punto 7", debug: "Depurar", soundOn: "Sonido s\u00ed", soundOff: "Sonido no",
+    whiteToMove: "Juegan blancas", blackToMove: "Juegan negras", ended: "Sesi\u00f3n terminada. Pulsa NUEVO.",
+    players: "Blancas \u2013 Negras", level: "Nivel", noMoves: "A\u00fan no hay jugadas.", enginePending: "El motor llega en el punto 7.",
+    navStart: "Inicio", navBack: "Atr\u00e1s", navPlay: "Reproducir / pausa", navFwd: "Adelante", navEnd: "Final",
+    rpTitle: "Informe de depuraci\u00f3n (F9)", rpPrompt: "\u00bfQu\u00e9 esperabas?", download: "Descargar", cancel: "Cancelar",
+    exitAsk: "\u00bfTerminar la sesi\u00f3n? El tablero vuelve a la posici\u00f3n inicial.", newer: "Hay una versi\u00f3n m\u00e1s nueva.",
+    reload: "Cargar", footNote: "N\u00facleo en Plain Ada como WebAssembly \u00b7 F9 = informe" },
+  fr: { exit: "QUITTER", new: "NOUVEAU", board: "\u00c9CHIQUIER", autoWhite: "Auto Blancs", autoBlack: "Auto Noirs",
+    autoHint: "le moteur arrive \u00e0 l\u2019\u00e9tape 7", debug: "D\u00e9bogage", soundOn: "Son activ\u00e9", soundOff: "Son coup\u00e9",
+    whiteToMove: "Trait aux blancs", blackToMove: "Trait aux noirs", ended: "Session termin\u00e9e. Appuyez sur NOUVEAU.",
+    players: "Blancs \u2013 Noirs", level: "Niveau", noMoves: "Pas encore de coups.", enginePending: "Le moteur arrive \u00e0 l\u2019\u00e9tape 7.",
+    navStart: "D\u00e9but", navBack: "Arri\u00e8re", navPlay: "Lecture / pause", navFwd: "Avant", navEnd: "Fin",
+    rpTitle: "Rapport de d\u00e9bogage (F9)", rpPrompt: "Qu\u2019attendiez-vous ?", download: "T\u00e9l\u00e9charger", cancel: "Annuler",
+    exitAsk: "Terminer la session ? L\u2019\u00e9chiquier revient \u00e0 la position initiale.", newer: "Une version plus r\u00e9cente existe.",
+    reload: "Charger", footNote: "C\u0153ur en Plain Ada compil\u00e9 en WebAssembly \u00b7 F9 = rapport" },
+};
+let lang = store.get("lang", "en-GB");
+if (!T[lang]) lang = "en-GB";
+const tr = (k) => T[lang][k];
+
+// ---- State ----
+let ada = null;
+let flipped = store.get("flipped", false);
+let soundOn = store.get("sound", true);
+let ended = false;
+const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true) };
+
+// ---- Ada module (integer ABI, D-004) ----
+async function loadAda() {
+  const url = new URLSearchParams(location.search).get("wasm");  // test hook: load from a served .wasm
+  let bytes;
+  if (url) {
+    bytes = await (await fetch(url, { cache: "no-store" })).arrayBuffer();   // from bytes: works for any MIME label
+  } else {
+    bytes = Uint8Array.from(atob(WASM_B64), (c) => c.charCodeAt(0));
+  }
+  const imports = { env: {
+    // Ada last-chance handler (AdaWebPack runtime): message (file:line) and line.
+    __gnat_put_exception(addr, len, line) {
+      const msg = new TextDecoder().decode(new Uint8Array(ada.memory.buffer, addr, len));
+      errors.push({ kind: "ada_last_chance", message: msg, file: msg.split(":")[0], line });
+    },
+  } };
+  const { instance } = await WebAssembly.instantiate(bytes, imports);
+  ada = instance.exports;
+  ada.ce_init();
+  event("wasm_loaded", { source: url ? "url" : "inline", bytes: bytes.byteLength });
+}
+function adaFen() {
+  const n = ada.ce_fen_len();
+  return new TextDecoder().decode(new Uint8Array(ada.memory.buffer, ada.ce_fen_ptr(), n));
+}
+function adaHash() {
+  const h = (x) => (x >>> 0).toString(16).padStart(8, "0");
+  return h(ada.ce_hash_hi()) + h(ada.ce_hash_lo());
+}
+
+// ---- Drawing ----
+const GLYPH = ["", "\u265F", "\u265E", "\u265D", "\u265C", "\u265B", "\u265A"];
+function drawBoard() {
+  const b = $("board");
+  b.textContent = "";
+  for (let row = 0; row < 8; row++) {
+    for (let col = 0; col < 8; col++) {
+      const rank = flipped ? row : 7 - row;
+      const file = flipped ? 7 - col : col;
+      const sq = document.createElement("div");
+      sq.className = "sq " + ((rank + file) % 2 === 0 ? "d" : "l");
+      sq.setAttribute("role", "gridcell");
+      const name = "abcdefgh"[file] + (rank + 1);
+      sq.dataset.sq = name;
+      const code = ada.ce_piece_at(rank * 16 + file);
+      if (code > 0) {
+        const p = document.createElement("span");
+        const white = code <= 6;
+        p.className = "pc " + (white ? "w" : "b");
+        p.textContent = GLYPH[white ? code : code - 6] + "\uFE0E";
+        p.dataset.code = code;
+        sq.appendChild(p);
+        sq.setAttribute("aria-label", name);
+      }
+      if (row === 7) { const c = document.createElement("span"); c.className = "co f"; c.textContent = "abcdefgh"[file]; sq.appendChild(c); }
+      if (col === 0) { const c = document.createElement("span"); c.className = "co r"; c.textContent = rank + 1; sq.appendChild(c); }
+      b.appendChild(sq);
+    }
+  }
+}
+function drawStatus() {
+  const side = ada.ce_side_to_move();
+  $("stText").textContent = ended ? tr("ended") : (side === 0 ? tr("whiteToMove") : tr("blackToMove"));
+  $("stFen").textContent = adaFen();
+  $("indW").classList.toggle("on", side === 0 && !ended);
+  $("indB").classList.toggle("on", side === 1 && !ended);
+  $("board").style.opacity = ended ? ".55" : "";
+}
+function drawTexts() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = tr(el.dataset.t); });
+  document.querySelectorAll("[data-title]").forEach((el) => { el.title = tr(el.dataset.title); el.setAttribute("aria-label", tr(el.dataset.title)); });
+  $("level").textContent = tr("level") + " = 10 min \u00a0 " + new Date().toLocaleDateString(lang);
+  $("btnSound").textContent = soundOn ? tr("soundOn") : tr("soundOff");
+  $("btnSound").setAttribute("aria-pressed", String(!soundOn));
+  document.querySelectorAll(".flag").forEach((f) => f.setAttribute("aria-pressed", String(f.dataset.lang === lang)));
+}
+function drawAll() { drawTexts(); drawBoard(); drawStatus(); }
+
+// ---- Sound (D-025): soft click, unlocked on the first tap ----
+let audio = null;
+function unlockAudio() {
+  if (audio) return;
+  try { audio = new (window.AudioContext || window.webkitAudioContext)(); event("audio_unlocked"); } catch (e) { audio = null; }
+}
+function click() {
+  if (!soundOn || !audio) return;
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.frequency.value = 660; g.gain.value = 0.04;
+  g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.06);
+  o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.07);
+}
+document.addEventListener("pointerdown", unlockAudio, { once: true });
+document.addEventListener("keydown", unlockAudio, { once: true });
+
+// ---- Controls ----
+function show(id, on) { $(id).classList.toggle("show", on); }
+$("btnBoard").onclick = () => {
+  click();
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  flipped = !flipped; store.set("flipped", flipped); event("flip", { flipped });
+  if (reduce) { drawBoard(); return; }
+  $("board").classList.add("fading");
+  setTimeout(() => { drawBoard(); $("board").classList.remove("fading"); }, 150);
+};
+$("btnNew").onclick = () => { click(); ada.ce_init(); ended = false; event("new"); drawBoard(); drawStatus(); };
+$("btnExit").onclick = () => { click(); show("mConfirm", true); $("cfNo").focus(); };
+$("cfNo").onclick = () => { click(); show("mConfirm", false); };
+$("cfYes").onclick = () => { click(); show("mConfirm", false); ada.ce_init(); ended = true; event("exit"); drawBoard(); drawStatus(); };
+for (const side of ["white", "black"]) {
+  const box = $(side === "white" ? "autoW" : "autoB");
+  box.checked = auto[side];
+  box.onchange = () => { click(); auto[side] = box.checked; store.set(side === "white" ? "autoWhite" : "autoBlack", box.checked); event("auto", { side, on: box.checked }); };
+}
+$("btnSound").onclick = () => { soundOn = !soundOn; store.set("sound", soundOn); event("sound", { on: soundOn }); drawTexts(); click(); };
+document.querySelectorAll(".flag").forEach((f) => { f.onclick = () => { lang = f.dataset.lang; store.set("lang", lang); event("lang", { lang }); drawTexts(); drawStatus(); click(); }; });
+
+// ---- F9 / Debug report: poncelet-report v1 (D-007, D-026) ----
+function openReport() { click(); event("f9_open"); show("mReport", true); $("rpExpected").focus(); }
+$("btnDebug").onclick = openReport;
+$("rpCancel").onclick = () => { click(); show("mReport", false); };
+$("rpExpected").oninput = () => { $("rpSave").disabled = $("rpExpected").value.trim() === ""; };
+function buildReport(expected) {
+  const fen = adaFen();
+  return {
+    schema: { name: "poncelet-report", version: 1 },
+    stamp: STAMP,
+    engine: { name: "ada-chess", version: "0.1", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.1" },
+    reason: "f9",
+    created_at: new Date().toISOString(),
+    seeds: { master: 0 },
+    test_key: "ada-chess/f9/" + adaHash(),
+    tick: 0, turn: Number(fen.split(" ")[5] || 1),
+    expected,
+    replay: { start_fen: fen, actions: [] },
+    state_hash: adaHash(),
+    state_hash_kind: "fnv1a64-fen (stand-in until Zobrist, item 2)",
+    state: { fen, side_to_move: ada.ce_side_to_move() === 0 ? "white" : "black", flipped, ended, auto: { ...auto } },
+    events: { items: events.items.slice(), dropped: events.dropped },
+    log: { lines: logs.lines.slice(), dropped: logs.dropped },
+    errors: errors.slice(),
+    environment: {
+      platform: navigator.platform || "", user_agent: navigator.userAgent,
+      screen: { w: screen.width, h: screen.height, viewport_w: innerWidth, viewport_h: innerHeight, dpr: devicePixelRatio },
+      standalone: matchMedia("(display-mode: standalone)").matches, language: lang, browser_language: navigator.language,
+      reduced_motion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      settings: { lang, sound: soundOn, flipped, auto: { ...auto } },
+      audio: { unlocked: !!audio, sound_on: soundOn, context: audio ? audio.state : "none" },
+      location: location.href,
+    },
+    custom: {},
+  };
+}
+$("rpSave").onclick = () => {
+  click();
+  const report = buildReport($("rpExpected").value.trim());
+  const name = "ada-chess-report-" + STAMP.replace(/ /g, "-").replace(/\+/g, "dirty") + "-s0-t0.json";
+  const blob = new Blob([JSON.stringify(report, null, 1)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  event("f9_saved", { name });
+  show("mReport", false); $("rpExpected").value = ""; $("rpSave").disabled = true;
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key === "F9" || e.code === "F9") { e.preventDefault(); openReport(); }
+  else if (e.key === "Escape" || e.code === "Escape") { show("mReport", false); show("mConfirm", false); }
+});
+
+// ---- Version check (D-005): stale page shows a reload banner ----
+async function checkVersion() {
+  const h = location.hostname;
+  const live = h.endsWith("github.io") || h.endsWith("githack.com");
+  const url = live ? "https://raw.githubusercontent.com/" + REPO + "/main/docs/version.txt" : "version.txt";
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const v = (await r.text()).trim();
+    window.adaChess.versionTxt = v;
+    if (v && v !== STAMP) {
+      window.adaChess.versionCheck = "stale";
+      let link = PAGES;
+      try {
+        const c = await (await fetch("https://api.github.com/repos/" + REPO + "/commits?path=docs/index.html&per_page=1")).json();
+        if (c[0] && c[0].sha) link = "https://rawcdn.githack.com/" + REPO + "/" + c[0].sha + "/docs/index.html";
+      } catch (e) { /* keep the Pages link */ }
+      $("reload").href = link;
+      show("banner", true);
+    } else {
+      window.adaChess.versionCheck = "match";
+    }
+  } catch (e) {
+    window.adaChess.versionCheck = "error";
+    logLine("version check: " + e);
+  }
+}
+
+window.adaChess = { stamp: STAMP, ready: false, versionCheck: "pending", buildReport: () => buildReport("smoke"), fen: () => adaFen() };
+(async () => {
+  try {
+    await loadAda();
+  } catch (e) {
+    errors.push({ kind: "wasm", message: String(e) });
+    $("stText").textContent = "Could not load the Ada module: " + e;
+    console.error("wasm load failed", e);
+    return;
+  }
+  drawAll();
+  window.adaChess.ready = true;
+  event("ready");
+  checkVersion();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+--  Native smoke test: the core's sources plus the smoke, contracts on,
+--  warnings as errors (D-015, D-027), static GNAT runtime (D-002).
+project Tests is
+   for Source_Dirs use ("../src", ".");
+   for Object_Dir use "../obj/tests";
+   for Exec_Dir use "../obj/tests";
+   for Main use ("smoke.adb");
+
+   package Compiler is
+      for Default_Switches ("Ada") use
+        ("-gnat2022", "-gnata", "-gnatwa", "-gnatwe", "-g", "-O1");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("Ada") use ("-static", "-Es");
+   end Binder;
+end Tests;

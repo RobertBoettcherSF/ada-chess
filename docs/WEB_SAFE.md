@@ -1,0 +1,16 @@
+# Web-safe Ada subset — ada-chess
+
+Checklist copied from the ada-bot-brain `PRACTICES.md` template (D-001) and ticked for this repo's engine core (`src/`). Native runners and tests (`tests/`) may use `Text_IO` and handlers; they are not the core.
+
+Ticked for item 1 (`Chess`, `Chess.Types`, `Chess.Board`, `Chess.API`):
+
+- [x] No tasking
+- [x] No heap, allocators, or unbounded containers
+- [x] No exception handlers (the AdaWebPack runtime's last-chance handler reports file and line to the host through `__gnat_put_exception`)
+- [x] No `Text_IO` or other OS/file units
+- [x] Fixed-size arrays and records only
+- [x] No access types, and no `Unchecked_Conversion` of a record address (the FEN buffer is passed as an address + length, D-004)
+- [x] Contracts and ranged subtypes on quantities (`Square`, `File_Index`, `Rank_Index`, `Halfmove_Count`, `Fullmove_Count`, `Centipawns`; `Is_Valid` as `Post`)
+- [x] Functions have no side effects; pass world and RNG state in; no hidden globals (the one game state is owned by `Chess.API`, set by `ce_init`)
+- [x] Fixed point where native and wasm results must match; no `Math.random` or wall-clock in rules (integers only; no RNG or clock yet)
+- [x] English identifiers

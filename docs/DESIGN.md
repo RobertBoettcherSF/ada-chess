@@ -1,0 +1,238 @@
+# ada-chess — design draft 0.2
+
+Status: draft 0.2 (2026-11-26), Robert's answers to the draft 0.1 questions folded in. No code yet. Repo: `RobertBoettcherSF/ada-chess`, **public** (GitHub Pages + githack).
+
+## 1. Goals
+
+1. A browser chess app in the style of the Fritz 5 window Robert sent: board left, clocks top right, move list middle right, engine panel lower right, button bar at the bottom. Layout only; no ChessBase artwork, fonts or assets are copied.
+2. Two players, White and Black. Each has an **Auto** toggle (both on by default, so the default is engine vs engine). Auto off means a human moves that side by clicking.
+3. Engine goal: **checkmate the other king in as few moves as possible, as fast as possible.** Search prefers the shortest mate; reports track moves-to-mate and think time.
+4. Standard tournament rules (FIDE Laws of Chess). White always moves first. Default 10 minutes per player, no increment; Settings allow 1–99 minutes per player or no time limit, plus an optional increment. Flag fall is a loss (unless the opponent cannot mate: draw).
+5. When a game ends, **White and Black each write a report file** that Robert uploads back to the bot for analysis and tuning.
+6. Auto players are driven by an explicit, weighted **fitness function** (Robert, 2026-11-26: "Auto for both should use fitness function"). Weights **evolve on their own across games** (Robert may run several games in a row), driven by a **seed** that is visible and editable in Settings so runs can be compared. Weights and seed are logged in both reports.
+
+## 2. ada-bot-brain rules that apply
+
+Read from `ada-bot-brain` at `0d8cb21` (2026-11-24).
+
+| Rule | Source | What it means here |
+| --- | --- | --- |
+| Item → plan → Go, one item at a time, built fully | `INSTRUCTIONS.md` (Item, plan, Go); D-010 | §11 lists items; each gets its own numbered plan and Go |
+| Plain Ada core with contracts, SPARK-ready | D-001, D-014, INSTRUCTIONS Goal 1 | Rules, move gen, search, eval and clock in Ada; JS only draws and handles input/files |
+| Web-safe subset in the engine core | D-001; `PRACTICES.md` (Web-safe Ada subset checklist) | No tasking, heap, handlers, `Text_IO`; fixed arrays; copy the checklist into `docs/WEB_SAFE.md` and tick it |
+| Integer-only host ABI | D-004 | Moves, squares, scores, clocks passed as integers; SAN/FEN text via a byte buffer pointer + length |
+| Wasm build with AdaWebPack, `-gnatp`; native `-gnata` smoke calls every unit | D-006, D-027, D-016 | `build.sh` reads `ADAWEBPACK` (default `~/toolchains/adawebpack-24`), stops if missing, never downloads |
+| Runtime checks on natively; warning-free on GNAT 12.3 and 14; tests fail on warnings | D-003, D-012, D-015 | `-gnat2022 -gnata -gnatwa`, test target adds `-gnatwe` |
+| Static GNAT runtime for native runners | D-002 | `perft` / `selfplay` binaries; `ldd … | grep libgnat` prints nothing |
+| Single-file HTML, stamp `vX.Y bYYYYMMDD-HHMM <sha>` (Berlin time), `version.txt`, curl-verify | D-005; PRACTICES (Githack / publish) | Stamp also in every report and report file name |
+| Web-app defaults | D-025 | en-GB + de/es/fr flags, soft sounds + Sound off, reduced motion, visible stamp, visible Debug button, F9 report |
+| F9 report for games and engines: `poncelet-report` v1 + free `custom` | D-007, D-017, D-026 | The two game-end files use this schema (§7) |
+| Games practices | `PRACTICES-games.md` | One command entry point for human and Auto; log actions (moves) not just state; Auto uses only the public API; events are data; core never imports UI; in-game confirms; map `key` and `code` |
+| Wasm maths pitfalls | PRACTICES (Build and test) | Integer centipawns only; no `Elementary_Functions`, no `Float'Floor` |
+| Tests lean; bug fix = failing test first | INSTRUCTIONS; PRACTICES (Build and test) | perft + small smoke set (§9) |
+| Robert's laptop is the source of truth; no big downloads | INSTRUCTIONS (Robert's machine) | Scripts run from a fresh clone on Mint 21.3 / GNAT 12.3 |
+| GitHub Pages `main` `/docs`, two commits per deploy, curl-verify, commit-pinned githack test link | PRACTICES (GitHub Pages publish, Githack); D-024 | Same layout as murmuration-spark / spectrum-analyzer |
+| Repos private unless public needed | PRACTICES (Githack 7, GitHub Pages) | Robert chose public (2026-11-26): needs githack and Pages |
+| SPARK only after design freeze; Silver first, Gold later; no Annotate/Assume; commit `proof/gnatprove.out`; Robert-run counts | D-008, D-011, D-022; PRACTICES (SPARK proofs) | Contracts now, proofs in the last items |
+| Disclose AI use; English identifiers | INSTRUCTIONS | README credits; code identifiers in English |
+| After onboarding: STATUS entry, `contributions/<project>.md`, ACTIONS line | `ONBOARDING.md` | Proposed to Robert, not pushed without his Go |
+
+License: MIT (Copyright 2026 Robert Boettcher), as in murmuration-spark and spectrum-analyzer.
+
+## 3. Repo layout (mirrors spectrum-analyzer / murmuration-spark)
+
+```
+chess.gpr            native build (static binder, -gnat2022 -gnata -gnatwa)
+build.sh             wasm build → docs/index.html (one file) + docs/version.txt
+prove.sh             gnatprove (later items only)
+src/                 Ada core (web-safe)
+tests/               smoke.adb (every unit, -gnata), perft.adb, tests.gpr
+tools/               embed.py (base64 inline), get-toolchain.sh (opt-in), smoke_web.py (Playwright), selfplay/ (native runner, later)
+web/template.html    JS host: draws, input, clocks' wall time, file download
+docs/                index.html, version.txt, .nojekyll, DESIGN.md, WEB_SAFE.md
+proof/               gnatprove.out, version.txt (later)
+```
+
+## 4. Ada core
+
+All packages under `Chess.*`, no globals except one `Game` state record owned by `Chess.API`.
+
+- **`Chess.Types`** — `Square` (0x88, 0..127), `Piece`, `Color`, `Move` (packed integer: from, to, promo, flags), ranged `Score` (centipawns, mate band).
+- **`Chess.Board`** — 0x88 mailbox board, side to move, castling rights, en-passant square, halfmove clock, fullmove number, king squares, Zobrist key (`Interfaces.Unsigned_64`; fine on wasm32 as i64). FEN in/out. Make/unmake with a fixed-size undo stack. Invariant contract: one king per side, key matches board.
+- **`Chess.Movegen`** — pseudo-legal generation into a fixed `Move_List` (max 256), legality by "own king not attacked after make". Castling through/out of check, en passant (incl. pinned EP), promotions to Q/R/B/N.
+- **`Chess.Rules`** (arbiter) — game status: ongoing, checkmate, stalemate, threefold repetition, 50-move rule, fivefold / 75-move (automatic), dead position (insufficient material: K–K, K+B–K, K+N–K, K+B–K+B same colour bishops), flag fall, flag fall but opponent has no mating material (draw). History of Zobrist keys for repetition (fixed array, max game length e.g. 1024 plies). SAN generation (with disambiguation, `+`, `#`).
+- **`Chess.Clock`** — two clocks in ms, increment, side-to-move; host feeds elapsed ms (`ce_clock_elapsed`), so no wall clock inside the core (web-safe checklist). Flag fall is detected in the core.
+- **`Chess.Fitness`** — the weighted position fitness (§5). Pure function `Score (Board, Weights) return Centipawns`.
+- **`Chess.Search`** — iterative deepening negamax alpha-beta with:
+  - mate scoring `Mate − ply` so a shorter mate always scores higher, and being mated later scores better than sooner; mate-distance pruning;
+  - quiescence search (captures, promotions), check extension;
+  - move ordering: TT move, MVV-LVA captures, killers, history;
+  - fixed-size transposition table (static array, e.g. 2^16 entries ≈ 1 MiB) with mate scores stored ply-adjusted;
+  - **stepwise thinking**: no tasking in wasm, so the host calls `ce_think_step (node_budget)` each animation frame; the search keeps its own explicit stack state, or (simpler, chosen for v1) each step runs one complete depth iteration bounded by nodes and the host stops between iterations when time is up. Open detail in the search item's plan.
+  - fixed-nodes mode for reproducible tests and replays (time-based search is not reproducible).
+- **`Chess.Time_Manager`** (Robert: think longer when stakes are high, shorter the less clock is left; flagging is a loss):
+  - base budget = remaining / max(20, est. moves left) + ¾ increment;
+  - × criticality factor 0.5–3.0, raised when the best move changes between iterations, the score drops, the side is in check, a mate is in sight for either side, or there are few legal replies; lowered for a single legal move (play instantly) or a quiet, stable position;
+  - hard cap = a fraction of remaining that shrinks as the clock drops (e.g. ≤ 1/5 above 3 min, ≤ 1/10 under 1 min, ≤ 1/20 under 10 s), minus a safety reserve (≥ 300 ms for host latency) so the engine never flags;
+  - stops early when a forced mate is found and proven;
+  - no time limit: depth/node cap from Settings instead; the clocks count up for the record.
+- **`Chess.API`** — the integer host ABI (D-004), e.g. `ce_new_game(base_ms, inc_ms, seed)`, `ce_set_weight(side, idx, value)`, `ce_piece_at(sq)`, `ce_legal_count`, `ce_legal_move(i)`, `ce_play(move)` (the single command entry point for human and Auto), `ce_think_begin(budget_ms)`, `ce_think_step(nodes)`, `ce_best_move`, `ce_eval`, `ce_depth`, `ce_nodes`, `ce_pv(i)`, `ce_status`, `ce_clock(side)`, `ce_hash_hi/lo`, `ce_text_ptr/len` (SAN line, FEN bytes).
+
+Native runners (not the core, may use `Text_IO`): `perft`, `selfplay` (engine vs engine batches, writes the same report JSON), later optional UCI.
+
+## 5. Fitness function (Auto players)
+
+Each Auto side has its own weight vector `W` (integers, edited in Settings, default identical for both). Two levels:
+
+**5.1 Position fitness** (used by search at leaf nodes, from the side to move's view, centipawns):
+
+| # | Term | Default weight | Purpose |
+| --- | --- | --- | --- |
+| 1 | Material (P/N/B/R/Q values) | 100/320/330/500/900 | base strength |
+| 2 | Piece-square tables (middlegame/endgame blend) | 1 (scale) | development, centralisation |
+| 3 | Mobility (legal-ish moves) | 4 per move | activity |
+| 4 | Enemy king confinement (squares the enemy king can reach) | 12 per square removed | drives toward mate |
+| 5 | Attackers near enemy king (zone hits) | 10 per hit | mating attack |
+| 6 | Own king safety (pawn shield, open files) | 15 | avoid being mated |
+| 7 | Enemy king to edge/corner (endgame) | 10 | mating technique K+Q/K+R |
+| 8 | King distance (own king close to enemy king, endgame) | 4 | mating technique |
+| 9 | Passed pawns by rank | 10–80 | convert to queen |
+| 10 | Checks available | 6 | initiative |
+| 11 | Draw aversion (repetition / 50-move near) | −50 | play for the win, not a draw |
+
+Mate scores sit outside this scale: `Mate − ply` always beats any fitness value, so "fewest moves" is exact, not weighted.
+
+**5.2 Game fitness** (computed at game end, written in the report, used for tuning):
+
+```
+F = R_result                      (win +1000, draw 0, loss −1000)
+  − a × moves_to_mate              (winner only, default a = 10)
+  − b × think_seconds_used         (default b = 1)
+  + c × material_margin_at_end     (draw/timeout tie-break, default c = 0.1)
+```
+
+`a` and `b` express "as few moves as possible, as fast as possible" and are themselves settings.
+
+**5.3 Evolution across games** (Robert, 2026-11-26: weights evolve on their own; he still uploads the files).
+
+- Champion vs challenger: the page keeps a *champion* `W` and a *challenger* `W'` = champion mutated (each weight × random factor in ±10 %, a few terms per generation, integers, clamped to ranged subtypes).
+- After each game: the side with the higher game fitness `F` becomes champion (ties keep the champion); a fresh challenger is mutated from it. Colours alternate each game so neither weight set always has White's first-move edge.
+- All randomness (mutation, opening tie-breaks) comes from one **master seed** + game number through a small deterministic PRNG in Ada (no `Math.random`). Same seed + same settings + fixed-nodes mode ⇒ same games, so runs can be compared.
+- Generation number, champion and challenger `W`, and lineage are kept in `localStorage`; Settings has *Evolve weights* (on by default), *Reset weights to defaults*, and the seed field.
+- Both reports record seed, game number, generation, the `W` each side used and its parent, so the bot can rebuild the lineage from uploaded files. The native `selfplay` tool (item 9) runs the same evolution in batches.
+
+## 6. Front end (JS host, single HTML file)
+
+Layout mapped from the screenshot (desktop ≥ 900 px; on phone 390×844 and 320 px the panels stack under the board):
+
+| Area | Content |
+| --- | --- |
+| Left | Board (Unicode or own SVG pieces), coordinates, last-move highlight, legal-move dots for a human side. Below: `|<  <  ▶  >  >|` (start, back, play/pause Auto, forward, end) and a status box (side to move, check, result text). |
+| Top right | Two digital clocks `White mm:ss` / `Black mm:ss`, side-to-move indicator, flag marker. |
+| Middle right | Move list: header `White – Black`, level (time control, e.g. `10 min`), date; moves in SAN with eval and depth per Auto move; click a move to view that position. |
+| Lower right | Engine panel for the side thinking: engine name + stamp, eval, best move `Nf3 (3 of 28)`, depth, nodes, time used. |
+| Bottom bar | `EXIT`, `NEW`, `BOARD` (flip), `SETTINGS`, Debug, Sound off, language flags, and the pink area: **Auto White ☑**, **Auto Black ☑** (both on by default). |
+
+- EXIT: in-game confirm (not `window.confirm`), ends the game as a resignation/abort and writes the two reports. NEW: confirm if a game is running.
+- Promotion: in-game picker. Draw claims for a human side: a Claim draw button appears when threefold or 50-move applies. Auto sides claim automatically.
+- Toggling Auto mid-game is allowed; it is logged in the action log.
+- Keyboard: arrows for navigation, space for play/pause, F9 report; map `key` and `code`.
+- Stamp visible in the footer; page polls `version.txt` from the raw origin and shows a reload banner if stale.
+- Wasm instantiated from fetched bytes so `application/octet-stream` works.
+
+## 7. Settings
+
+Time per player 1–99 min (default 10) or *No time limit*; increment optional (default off, 0–60 s); Auto White / Auto Black (default on); engine cap (max depth / max nodes, default unlimited, used when no time limit); fixed-nodes mode (off); **seed**: shown, editable, with a *New seed* button (game number shown next to it); Evolve weights (on), Reset weights; current champion/challenger weights + `a`, `b`, `c` (viewable, editable); candidates logged per move (default 5); board orientation, sound, language. Stored in `localStorage`; one button restores defaults (keeps the seed unless changed).
+
+## 8. Game-end report files
+
+At game end (mate, stalemate, draw rule, flag fall, resignation/EXIT) the page downloads **two files**, one per side (Robert: fine, White and Black differ). They are for the bot, not for humans: **minified JSON, short keys, no Markdown copy.**
+
+`ada-chess-w-v0.2-b20261126-1200-abc1234-s42-g3.json` (`w`/`b`, stamp, seed, game number)
+
+Top level is `poncelet-report` v1 (D-007) with the required fields: schema, stamp, seeds, `test_key`, action log (the SAN move line), state hash (final Zobrist), events, errors with file/line, environment (`expected` is only required for manual F9 reports). Project fields go in `custom` (D-017), e.g.:
+
+```json
+"custom":{"side":"w","res":"1-0","why":"mate","mtm":23,"tc":[600000,0],"left":412300,
+"seed":42,"g":3,"gen":7,"W":[100,320,330,500,900,1,4,12,10,15,10,4,10,6,-50],"Wp":[...],"F":583,
+"san":"1.d4 d5 2.c4 dxc4 3.e4 ...",
+"th":[[2100,9,412,30,"d4 30|e4 28<|Nf3 22<|c4 20<|g3 5<"],...]}
+```
+
+- `san`: the whole game in short algebraic notation, as in the Fritz move list (`1.d4 d5 2.c4 dxc4`), both sides, so either file replays the game alone.
+- `th`: one entry per move this side made: `[think ms, depth, kilonodes, eval cp, candidates]`. Candidates are the top N root moves (default 5) with scores from the last completed iteration; `<` marks an upper bound (alpha-beta only proves the best move's score exactly). Mate scores as `#5` / `#-3`.
+- Book-free opening, so every move has a `th` entry; a forced single legal move has `ms` ≈ 0 and one candidate.
+- Rough size: ~40 bytes per move ⇒ a 60-move game ≈ 3 KB per file.
+
+## 9. Testing (lean)
+
+- **perft** (native, `tests/perft.adb`): start position depth 1–4 (20 / 400 / 8 902 / 197 281), Kiwipete depth 1–3 (48 / 2 039 / 97 862), and the standard positions 3, 4 and 5 to depth 3. Depth 5–6 as an optional slower run.
+- **smoke** (native `-gnata`, calls every unit once, D-027): mate-in-1 and mate-in-2 found with the shortest mate; stalemate; threefold; 50-move; dead position; flag fall vs lone king = draw; castling and EP legality; FEN round trip; make/unmake restores the Zobrist key.
+- **web smoke** (`tools/smoke_web.py`, Python Playwright): page loads with no console errors, stamp equals `version.txt`, one Auto game at fixed nodes reaches a result, both report files produced; same seed twice ⇒ identical `san` line; 390×844 and 320 px; Chromium, Firefox, WebKit; both wasm MIME labels.
+- Bug fixes: failing test first, then the fix.
+
+## 10. Publishing
+
+Public repo `ada-chess` (Robert, 2026-11-26), GitHub Pages from `main` `/docs`, one self-contained `docs/index.html`. Each deploy is two commits (sources, then built page). Curl-verify the live URL and `version.txt` from `raw.githubusercontent.com`; send Robert the commit-pinned `rawcdn.githack.com` link (D-024). Local zip is a fallback for proof runs.
+
+## 11. Implementation items (each gets its own plan and Go)
+
+1. **Skeleton and shell page** — repo, MIT LICENSE, README, `chess.gpr`, `build.sh`, `tests.gpr`, `Chess.Types` + `Chess.Board` (start position, FEN in/out), integer API to read squares; static Fritz-style layout with board drawn from Ada, empty panels, stamp + `version.txt`, Debug/F9 skeleton, flags, Sound off, reduced motion; Pages `/docs` live and curl-verified.
+2. **Move generation + perft** — `Chess.Movegen`, make/unmake, Zobrist; native `perft` runner and perft tests pass; human can click legal moves on the page (both Auto off for now).
+3. **Rules and arbiter** — check, mate, stalemate, repetition, 50/75-move, dead position, SAN; move list panel; nav buttons `|< < > >|` replay; promotion picker; Claim draw.
+4. **Clocks and settings** — `Chess.Clock`, two clocks with side indicator, flag fall rules, Settings dialog (1–99 min or no limit, optional increment, Auto toggles, seed + New seed), NEW / EXIT, localStorage.
+5. **Fitness function v1** — `Chess.Fitness` with the §5.1 terms and default weights, per-side weights in Settings; eval shown in the status box.
+6. **Search** — iterative deepening alpha-beta, quiescence, mate-distance scoring, TT, move ordering, stepwise thinking; mate-in-N smoke; engine panel live (eval, best move `x (1 of n)`, depth, nodes, time).
+7. **Auto players and time management** — Auto White/Black on by default, engine vs engine full games under the clock, play/pause button, `Chess.Time_Manager` (criticality factor, shrinking cap, safety reserve), early stop on proven mate.
+8. **Game-end reports + evolution** — two compact per-side `poncelet-report` v1 files (SAN line, candidates with scores, think time per move, seed, weights, F); champion/challenger evolution across games with seeded PRNG; F9 manual report with `expected`.
+9. **Self-play runner** — native `selfplay` batch running the same seeded evolution and writing the same reports; a summary table across games.
+10. **Polish** — phone/320 px layout, full de/es/fr strings, sounds (move, capture, check, flag), three-browser smoke.
+11. **Optional UCI front end** for the native binary (play against other engines / GUIs), only if Robert wants it.
+12. **Design freeze → SPARK Silver** (AoRTE) on the core; `proof/gnatprove.out`, badge, Robert-run pending.
+13. **SPARK Gold** on key properties (board invariants, make/unmake restores state, generated moves are legal), later.
+
+## 12. Open questions for Robert
+
+Draft 0.1 questions 1–5 are answered (folded into §1, §4, §5.3, §7, §8). None open now; new ones go to the plan of the item that raises them.
+
+## 13. Item 1 plan — skeleton and shell page (Go 2026-11-26; landed, deviations at the end)
+
+1. **Repo** `RobertBoettcherSF/ada-chess`, public, created from the local tree with `gh repo create --public --source=. --push` (not an empty repo first); description "Chess engine in Plain Ada, compiled to WebAssembly, Fritz-style browser UI". Files: `README.md` (what it is, build/test commands matching the scripts, AI-use disclosure, "layout inspired by Fritz 5; no ChessBase assets"), `LICENSE` (MIT, 2026 Robert Boettcher), `.gitignore` (`obj/`, `*.wasm` outside `docs/`).
+2. **Ada core (web-safe, contracts on)**:
+   - `src/chess.ads` (root package, version constant `0.1`);
+   - `src/chess-types.ads`: `Color`, `Piece_Kind`, `Piece` (incl. `Empty`), `Square` (0x88, `0 .. 127`) with `Is_On_Board`, `File_Of` / `Rank_Of`, ranged `Centipawns`;
+   - `src/chess-board.ads/.adb`: `Position` record (0x88 array, side to move, castling rights, en-passant square, halfmove clock, fullmove number, king squares); `Start_Position`; `Set_FEN` (returns a status code, no exceptions) and `Get_FEN` into a fixed buffer; `Piece_At`; invariant function `Is_Valid` (one king per side, no pawns on ranks 1/8) used as `Post` on `Set_FEN` success and `Start_Position`; `Board_Hash` (FNV-1a of the FEN, a stand-in until Zobrist in item 2, labelled as such);
+   - `src/chess-api.ads/.adb`: integer exports `ce_init`, `ce_piece_at(sq)`, `ce_side_to_move`, `ce_fen_ptr` / `ce_fen_len`, `ce_hash_hi` / `ce_hash_lo`, `ce_version`; a last-chance handler export that records file/line codes for the F9 report (`ce_error_*`).
+3. **Builds**:
+   - `chess.gpr`: native, `-gnat2022 -gnata -gnatwa`, binder `-static` (D-002);
+   - `tests/tests.gpr` + `tests/smoke.adb`: adds `-gnatwe`; calls every unit once: start position FEN equals the standard FEN, FEN round trip on 3 positions (start, Kiwipete, an en-passant position), `Is_Valid` true, a bad FEN returns an error code, `Board_Hash` stable; prints `SMOKE OK <stamp>`;
+   - `test.sh`: one command, builds and runs the smoke on GNAT 12.3 from a fresh clone;
+   - `build.sh`: reads `ADAWEBPACK` (default `~/toolchains/adawebpack-24`), stops with a clear message if missing, never downloads (D-016); compiles `src/` with `llvm-gcc --target=wasm32 -O2 -gnat2022 -gnatwa -gnatp` (D-006, D-027), `wasm-ld` with one `--export=` per ABI name; computes stamp `v0.1 bYYYYMMDD-HHMM <short-sha>` in Europe/Berlin (trailing `+` if dirty); runs `tools/embed.py` → `docs/index.html` (single file, base64 wasm) and `docs/version.txt`;
+   - `tools/get-toolchain.sh`: opt-in copy of the PRACTICES recipe, run only with Robert's agreement; `tools/embed.py`.
+4. **Page** (`web/template.html` → `docs/index.html`), desktop layout following the screenshot:
+   - left: board with the start position read square by square from Ada (Unicode pieces, coordinates a–h / 1–8), below it the nav buttons `|< < ▶ > >|` (shown, disabled until item 3) and the status box "White to move" plus the FEN from Ada;
+   - top right: clocks `10:00` / `10:00`, side-to-move dot on White (static until item 4);
+   - middle right: move list panel with header `White – Black`, level `10 min`, today's date, empty move area;
+   - lower right: engine panel `ada-chess v0.1`, eval `—`, best move `—`, time `—`;
+   - bottom bar: `EXIT`, `NEW` (reset to start position), `BOARD` (flips the board, works now), the pink area with **Auto White ☑ / Auto Black ☑** (checked by default, remembered in `localStorage`, labelled "engine arrives in item 7"), Debug button, Sound off toggle, flags en-GB / de / es / fr switching every label;
+   - footer: visible stamp; polls `version.txt` from `raw.githubusercontent.com` (`no-store`) and shows a reload banner with the commit-pinned githack link if it differs;
+   - F9 / Debug: in-page dialog asks "what did you expect?", then downloads a `poncelet-report` v1 JSON (stamp, seed `0` placeholder, empty action log, board hash, FEN, events, errors incl. Ada last-chance file/line and `window.onerror`, environment); opening it pauses nothing yet (no game);
+   - soft click sound on button press (Web Audio unlocked on first tap), off by Sound off; no animations under `prefers-reduced-motion`;
+   - phone 390×844 and 320 px: panels stack under the board, no horizontal scroll;
+   - wasm instantiated from fetched/inlined bytes (works as `application/octet-stream`).
+5. **Docs**: `docs/DESIGN.md` (this file), `docs/WEB_SAFE.md` (PRACTICES checklist copied and ticked for item 1), `docs/.nojekyll`.
+6. **Verification before announcing**:
+   - `./test.sh` passes warning-free (GNAT 12.3 on the box; GNAT 14 compile check if present);
+   - `./build.sh` produces one `docs/index.html` + `docs/version.txt` with the same stamp;
+   - `tools/smoke_wasm.mjs` (Playwright) in Chromium, Firefox and WebKit at 1280×800, 390×844 and 320 px: no console errors, stamp equals `version.txt`, 32 pieces drawn and matching the FEN from Ada, BOARD flips, a flag switches labels to German, F9 produces valid JSON with the required fields, wasm loads when served as `application/wasm` and as `application/octet-stream`; screenshots kept for obvious-breakage checks only;
+   - publish: Pages from `main` `/docs` via `gh api … pages` (object-form `source`); two commits (sources, then built page); curl the live URL for the stamp, curl `version.txt` from `raw.githubusercontent.com`; check the commit-pinned `rawcdn.githack.com/RobertBoettcherSF/ada-chess/<commit>/docs/index.html`.
+7. **Report to Robert** (D-024): live URL, commit-pinned githack link, stamp, smoke results; how to run `./test.sh` (and `./build.sh` if his toolchain is installed) on his laptop. Then propose (not push) the ada-bot-brain STATUS entry, `contributions/ada-chess.md` and ACTIONS line for his Go.
+
+Not in item 1: move generation, rules, clocks running, Settings dialog, engine, reports.
+
+**Deviations when item 1 landed (2026-11-26):**
+
+- Web smoke is `tools/smoke_web.py` (Python Playwright, already on the build box) instead of `tools/smoke_wasm.mjs`.
+- No `ce_error_*` exports: the AdaWebPack runtime's last-chance handler already calls the host import `__gnat_put_exception (message, length, line)`; the page records it in the F9 `errors` list. With `-gnatp` the current core imports nothing.
+- The wasm loader takes a `?wasm=<url>` test parameter so the smoke can check `application/wasm` and `application/octet-stream`; the page itself uses the inlined bytes.
+- EXIT asks for an in-game confirm, then ends the session (board back to start, dimmed, status says press NEW); a browser tab cannot close itself.

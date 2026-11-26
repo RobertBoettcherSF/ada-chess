@@ -1,0 +1,5 @@
+obj/
+test-shots/
+ref/
+*.png
+__pycache__/

@@ -1,0 +1,51 @@
+# ada-chess
+
+A chess engine in Plain Ada (SPARK-ready), compiled to WebAssembly, with a browser front end laid out like the classic Fritz 5 window: board on the left, two digital clocks, a move list and an engine panel on the right, and a button bar with **Auto White / Auto Black** toggles (engine vs engine by default).
+
+- Live: https://robertboettchersf.github.io/ada-chess/
+- Design: [docs/DESIGN.md](docs/DESIGN.md)
+- Status: **item 1 of 13** — skeleton and shell page. The board shows the start position read from the Ada core; moves, rules, clocks and the engine arrive in later items.
+
+The layout is inspired by Fritz 5 (ChessBase). No ChessBase artwork, fonts or other assets are used; pieces are Unicode glyphs.
+
+## Build and test
+
+Native smoke (GNAT 12.3 or 14 and gprbuild on the PATH; contracts on, warnings are errors):
+
+```
+./test.sh
+```
+
+WebAssembly page (needs AdaWebPack 24 at `~/toolchains/adawebpack-24`, or set `ADAWEBPACK`; the script never downloads it):
+
+```
+./build.sh
+```
+
+This writes `docs/index.html` (one self-contained file) and `docs/version.txt` with the same stamp `vMAJOR.MINOR bYYYYMMDD-HHMM <commit>` (Berlin time).
+
+One-time toolchain install, only after agreeing to the ~150 MB download:
+
+```
+tools/get-toolchain.sh
+```
+
+Browser smoke (bot-side; Python Playwright with Chromium, Firefox and WebKit):
+
+```
+python3 tools/smoke_web.py
+```
+
+## Layout
+
+- `src/` — Ada core (web-safe subset, see `docs/WEB_SAFE.md`): `Chess.Types`, `Chess.Board` (0x88 board, FEN), `Chess.API` (integer host interface).
+- `tests/` — native smoke.
+- `web/template.html` — the JavaScript host: draws and handles input only.
+- `tools/` — `embed.py`, `get-toolchain.sh`, `smoke_web.py`.
+- `docs/` — the published page, `version.txt`, design notes.
+
+Press **F9** (or **Debug**) for a `poncelet-report` v1 JSON file to send back with bug reports.
+
+## Credits
+
+Written by an AI coding assistant (Grok Bot) working with Robert Boettcher, who sets the design and tests every step. MIT licensed (see `LICENSE`).
