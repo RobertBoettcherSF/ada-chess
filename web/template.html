@@ -129,10 +129,10 @@ button { font: inherit; }
       <div class="body" id="moveBody"></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.3</div>
+      <div class="box raised name" id="engName">ada-chess 0.4</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
-      <div class="sunken line"><div id="engLine" data-t="enginePending"></div><div id="engTime">( 0:00:00 )</div></div>
+      <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
     </div>
   </div>
   <div id="bar" class="raised">
@@ -271,25 +271,33 @@ Object.assign(T["en-GB"], { enginePending: "Fitness v1: best 1-ply move every 0.
   res1: "White mates", res2: "Black mates", res3: "Stalemate", res4: "White lost on time", res5: "Black lost on time",
   res6: "Draw by threefold repetition (claimed)", res7: "Draw by the 50-move rule (claimed)", res8: "Draw by fivefold repetition",
   res9: "Draw by the 75-move rule", res10: "Draw: dead position (insufficient material)", res11: "Draw: flag fell but the opponent cannot mate",
-  res12: "Safety move limit reached", claim: "Claim draw", promoTitle: "Promote to", of: "of", human: "human move", fitness: "fitness" });
+  res12: "Safety move limit reached", claim: "Claim draw", promoTitle: "Promote to", of: "of", human: "human move", fitness: "fitness",
+  enginePending: "Search: iterative deepening alpha-beta over the fitness, at least 0.5 s per move.", score: "score", depth: "depth",
+  nodes: "nodes", expects: "expects", thinking: "thinking\u2026" });
 Object.assign(T.de, { enginePending: "Fitness v1: bester Zug (1 Halbzug) alle 0,5 s, Matt in eins immer.",
   res1: "Wei\u00df setzt matt", res2: "Schwarz setzt matt", res3: "Patt", res4: "Wei\u00df hat die Zeit \u00fcberschritten",
   res5: "Schwarz hat die Zeit \u00fcberschritten", res6: "Remis durch dreifache Wiederholung (beansprucht)", res7: "Remis durch die 50-Z\u00fcge-Regel (beansprucht)",
   res8: "Remis durch f\u00fcnffache Wiederholung", res9: "Remis durch die 75-Z\u00fcge-Regel", res10: "Remis: tote Stellung (ungen\u00fcgendes Material)",
   res11: "Remis: Zeit abgelaufen, aber der Gegner kann nicht matt setzen", res12: "Sicherheits-Zuggrenze erreicht",
-  claim: "Remis beanspruchen", promoTitle: "Umwandeln in", of: "von", human: "menschlicher Zug", fitness: "Fitness" });
+  claim: "Remis beanspruchen", promoTitle: "Umwandeln in", of: "von", human: "menschlicher Zug", fitness: "Fitness",
+  enginePending: "Suche: iterative Vertiefung (Alpha-Beta) \u00fcber die Fitness, mindestens 0,5 s pro Zug.", score: "Wert", depth: "Tiefe",
+  nodes: "Knoten", expects: "erwartet", thinking: "rechnet\u2026" });
 Object.assign(T.es, { enginePending: "Aptitud v1: mejor jugada a 1 ply cada 0,5 s, mate en una siempre.",
   res1: "Mate de las blancas", res2: "Mate de las negras", res3: "Ahogado", res4: "Las blancas pierden por tiempo",
   res5: "Las negras pierden por tiempo", res6: "Tablas por triple repetici\u00f3n (reclamadas)", res7: "Tablas por la regla de 50 jugadas (reclamadas)",
   res8: "Tablas por qu\u00edntuple repetici\u00f3n", res9: "Tablas por la regla de 75 jugadas", res10: "Tablas: posici\u00f3n muerta (material insuficiente)",
   res11: "Tablas: se agot\u00f3 el tiempo pero el rival no puede dar mate", res12: "L\u00edmite de seguridad de jugadas",
-  claim: "Reclamar tablas", promoTitle: "Coronar como", of: "de", human: "jugada humana", fitness: "aptitud" });
+  claim: "Reclamar tablas", promoTitle: "Coronar como", of: "de", human: "jugada humana", fitness: "aptitud",
+  enginePending: "B\u00fasqueda: profundizaci\u00f3n iterativa alfa-beta sobre la aptitud, al menos 0,5 s por jugada.", score: "valor", depth: "profundidad",
+  nodes: "nodos", expects: "espera", thinking: "pensando\u2026" });
 Object.assign(T.fr, { enginePending: "Fitness v1 : meilleur coup \u00e0 1 demi-coup toutes les 0,5 s, mat en un toujours.",
   res1: "Les blancs matent", res2: "Les noirs matent", res3: "Pat", res4: "Les blancs perdent au temps",
   res5: "Les noirs perdent au temps", res6: "Nulle par triple r\u00e9p\u00e9tition (r\u00e9clam\u00e9e)", res7: "Nulle par la r\u00e8gle des 50 coups (r\u00e9clam\u00e9e)",
   res8: "Nulle par quintuple r\u00e9p\u00e9tition", res9: "Nulle par la r\u00e8gle des 75 coups", res10: "Nulle : position morte (mat\u00e9riel insuffisant)",
   res11: "Nulle : drapeau tomb\u00e9 mais l\u2019adversaire ne peut pas mater", res12: "Limite de s\u00e9curit\u00e9 atteinte",
-  claim: "R\u00e9clamer la nulle", promoTitle: "Promouvoir en", of: "sur", human: "coup humain", fitness: "fitness" });
+  claim: "R\u00e9clamer la nulle", promoTitle: "Promouvoir en", of: "sur", human: "coup humain", fitness: "fitness",
+  enginePending: "Recherche : approfondissement it\u00e9ratif alpha-b\u00eata sur la fitness, au moins 0,5 s par coup.", score: "valeur", depth: "profondeur",
+  nodes: "n\u0153uds", expects: "attend", thinking: "r\u00e9flexion\u2026" });
 
 // ---- State (the game itself lives in Ada) ----
 let ada = null;
@@ -436,23 +444,7 @@ function drawStatus() {
   $("board").style.opacity = ended ? ".55" : "";
   const human = !(ada.ce_side_to_move() === 0 ? auto.white : auto.black);
   $("btnClaim").disabled = !(ada.ce_can_claim() && human && v === n && !ended);
-  if (n > 0) {
-    const p = n, san = adaSan(p), no = p % 2 === 1 ? ((p + 1) / 2) + "." : (p / 2) + "...";
-    if (ada.ce_ply_auto(p)) {
-      $("engBest").textContent = no + san + " (1 " + tr("of") + " " + ada.ce_ply_legal(p) + ")";
-      $("engEval").textContent = tr("fitness") + " " + ada.ce_ply_score(p);
-      $("engLine").innerHTML = "";
-      const head = document.createElement("div"); head.textContent = tr("enginePending");
-      const c = document.createElement("div"); c.className = "cands"; c.id = "engCands"; c.textContent = candText(p).replace(/\|/g, "  \u00b7  ");
-      $("engLine").append(head, c);
-    } else {
-      $("engBest").textContent = no + san + " (" + tr("human") + ")";
-      $("engEval").textContent = "\u2014";
-    }
-  } else {
-    $("engBest").textContent = "\u2014"; $("engEval").textContent = "\u2014";
-    $("engLine").textContent = tr("enginePending");
-  }
+  drawEngine();
   if (ada.ce_pending_promo() >= 0 && !$("mPromo").classList.contains("show")) {
     const w = ada.ce_side_to_move() === 0;
     document.querySelectorAll("#promoBtns button").forEach((b, i) => { b.className = "raised pc " + (w ? "w" : "b"); });
@@ -461,8 +453,40 @@ function drawStatus() {
 }
 function candText(p) {
   const a = [];
-  for (let k = 1; k <= ada.ce_ply_cands(p); k++) a.push(adaText(ada.ce_ply_cand_san(p, k)) + " " + ada.ce_ply_cand_score(p, k));
+  for (let k = 1; k <= ada.ce_ply_cands(p); k++) {
+    const san = adaText(ada.ce_ply_cand_san(p, k)), rep = adaText(ada.ce_ply_cand_reply(p, k));
+    a.push(san + (rep ? ">" + rep : "") + " " + ada.ce_ply_cand_score(p, k));
+  }
   return a.join("|");
+}
+const fmtN = (x) => x.toLocaleString("en-GB");
+const moveNo = (p) => (p % 2 === 1 ? ((p + 1) / 2) + "." : (p / 2) + "...");
+// Engine panel: the think in progress, else the last move's search.
+function drawEngine() {
+  const n = ada.ce_plies();
+  let best = "\u2014", ev = "\u2014", info = "", cands = "";
+  if (ada.ce_think_active() && ada.ce_think_depth() > 0) {
+    const san = adaText(ada.ce_think_best()), rep = adaText(ada.ce_think_reply());
+    best = moveNo(n + 1) + san + " (1 " + tr("of") + " " + ada.ce_legal_count() + ")";
+    ev = tr("score") + " " + ada.ce_think_score();
+    info = tr("depth") + " " + ada.ce_think_depth() + " \u00b7 " + fmtN(ada.ce_think_nodes()) + " " + tr("nodes")
+      + (rep ? " \u00b7 " + tr("expects") + " " + moveNo(n + 2) + rep : "") + " \u00b7 " + (ada.ce_running() ? tr("thinking") : tr("paused"));
+  } else if (n > 0 && ada.ce_ply_auto(n)) {
+    const rep = adaText(ada.ce_ply_cand_reply(n, 1));
+    best = moveNo(n) + adaSan(n) + " (1 " + tr("of") + " " + ada.ce_ply_legal(n) + ")";
+    ev = tr("score") + " " + ada.ce_ply_score(n);
+    info = tr("depth") + " " + ada.ce_ply_depth(n) + " \u00b7 " + fmtN(ada.ce_ply_nodes(n)) + " " + tr("nodes")
+      + (rep ? " \u00b7 " + tr("expects") + " " + moveNo(n + 1) + rep : "");
+    cands = candText(n).replace(/\|/g, "  \u00b7  ");
+  } else if (n > 0) {
+    best = moveNo(n) + adaSan(n) + " (" + tr("human") + ")";
+  }
+  $("engBest").textContent = best;
+  $("engEval").textContent = ev;
+  $("engLine").innerHTML = "";
+  const head = document.createElement("div"); head.id = "engInfo"; head.textContent = info || tr("enginePending");
+  const c = document.createElement("div"); c.className = "cands"; c.id = "engCands"; c.textContent = cands;
+  $("engLine").append(head, c);
 }
 function drawTexts() {
   document.documentElement.lang = lang;
@@ -496,11 +520,18 @@ document.addEventListener("keydown", unlockAudio, { once: true });
 let lastTick = performance.now();
 let lastPlies = 0;
 let overSent = false;
+let lastDrawnRun = -1, lastDrawnSel = -2;
 function afterChange() {
   const n = ada.ce_plies();
+  const moved = n !== lastPlies || ada.ce_running() !== lastDrawnRun || ada.ce_selected() !== lastDrawnSel
+    || ada.ce_pending_promo() >= 0 || ada.ce_view_ply() !== n;
+  lastDrawnRun = ada.ce_running(); lastDrawnSel = ada.ce_selected();
   if (n !== lastPlies) {
     if (n > lastPlies) { event("move", { ply: n, san: adaSan(n) }); click(n % 2 ? 520 : 440); }
     lastPlies = n; thinkStart = performance.now();
+  } else if (ada.ce_status() === 0 && !moved) {
+    drawEngine(); drawClocks();     // a think step: only the engine panel changes
+    return;
   }
   if (ada.ce_status() !== 0 && !overSent) {
     overSent = true;
@@ -592,7 +623,7 @@ function sideFile(side, reason) {
     if (ada.ce_ply_auto(p)) {
       const terms = [];
       for (let i = 0; i < ada.ce_term_count(); i++) terms.push(ada.ce_ply_term(p, i));
-      row.push(ada.ce_ply_score(p), candText(p), terms);
+      row.push(ada.ce_ply_score(p), ada.ce_ply_depth(p), ada.ce_ply_nodes(p), candText(p), terms);
     }
     th.push(row);
   }
@@ -604,7 +635,7 @@ function sideFile(side, reason) {
     environment: { ua: navigator.userAgent, lang },
     custom: { side: side ? "b" : "w", res: RES_SCORE[ada.ce_result()], why: STATUS_NAMES[st], auto: side ? auto.black : auto.white,
       left: ada.ce_clock(side), W: weights(side), Wh: weightsHash(side), terms: TERM_KEYS,
-      th_fmt: "ply,think_ms,n_legal,san[,score,top3 'san score|..',terms]", th },
+      th_fmt: "ply,think_ms,n_legal,san[,score,depth,nodes,top3 'san>reply score|..',terms]", th },
   };
 }
 function download(name, text) {
@@ -631,8 +662,8 @@ function buildReport(expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.3", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.3" },
+    engine: { name: "ada-chess", version: "0.4", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.4" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },
@@ -657,7 +688,8 @@ function buildReport(expected) {
       audio: { unlocked: !!audio, sound_on: soundOn, context: audio ? audio.state : "none" },
       location: location.href,
     },
-    custom: { auto_player: "fitness v1, best 1-ply move every 500 ms, mate in one always, ties by seeded RNG",
+    custom: { auto_player: "iterative-deepening alpha-beta + quiescence over fitness v1, node budget from the clock, >= 500 ms per move, mate in one always, ties by seeded RNG",
+      think: { active: ada.ce_think_active() === 1, depth: ada.ce_think_depth(), nodes: ada.ce_think_nodes() },
       result: RES_SCORE[ada.ce_result()], can_claim: ada.ce_can_claim() === 1,
       weights: { terms: TERM_KEYS, white: weights(0), black: weights(1), white_hash: weightsHash(0), black_hash: weightsHash(1) },
       side_files: { white: sideFile(0, "f9").custom, black: sideFile(1, "f9").custom } },

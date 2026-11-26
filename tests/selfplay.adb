@@ -1,4 +1,4 @@
---  Native self-play: N seeded Auto-vs-Auto games, 500 ms per tick,
+--  Native self-play: N seeded Auto-vs-Auto games, 50 ms per tick (as the page),
 --  99-minute clocks.  Usage: selfplay [games] [first_seed] [verbose]
 with Ada.Text_IO;      use Ada.Text_IO;
 with Ada.Command_Line; use Ada.Command_Line;
@@ -22,7 +22,7 @@ begin
       New_Game (G.all, Unsigned_64 (First + N), 99 * 60_000);
       Toggle_Run (G.all);
       while G.Status = Ongoing loop
-         Tick (G.all, 500, Changed);
+         Tick (G.all, 50, Changed);
       end loop;
       By_Status (G.Status) := By_Status (G.Status) + 1;
       By_Result (Result_Of (G.Status)) := By_Result (Result_Of (G.Status)) + 1;

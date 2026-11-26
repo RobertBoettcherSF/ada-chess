@@ -136,6 +136,36 @@ package Chess.API is
    function Ply_Cand_SAN (N : Integer_32; K : Integer_32) return Integer_32
      with Export, Convention => C, External_Name => "ce_ply_cand_san";
 
+   --  Expected best reply to candidate K of ply N, as bytes at Text_Ptr.
+   function Ply_Cand_Reply (N : Integer_32; K : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_cand_reply";
+
+   function Ply_Depth (N : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_depth";
+
+   function Ply_Nodes (N : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_ply_nodes";
+
+   --  The Auto think in progress (side to move).
+   function Think_Active return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_active";
+
+   function Think_Depth return Integer_32      --  last completed depth
+     with Export, Convention => C, External_Name => "ce_think_depth";
+
+   function Think_Nodes return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_nodes";
+
+   --  Current best move / its expected reply as SAN at Text_Ptr (length).
+   function Think_Best return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_best";
+
+   function Think_Reply return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_reply";
+
+   function Think_Score return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_score";
+
    function Ply_Cand_Score (N : Integer_32; K : Integer_32) return Integer_32
      with Export, Convention => C, External_Name => "ce_ply_cand_score";
 

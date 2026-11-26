@@ -188,7 +188,7 @@ begin
              "click e4 plays the move and starts the clock");
       --  Auto: random moves every 500 ms, the same for the same seed.
       for Run in 1 .. 2 loop
-         New_Game (G, 12345, 600_000);
+         New_Game (G, 12345, 15_000);    --  inside the reserve: depth 2 only
          Toggle_Run (G);
          for K in 1 .. 20 loop
             Tick (G, 250, Changed);
@@ -210,8 +210,8 @@ begin
             L2 := L2 + G.SANs (N).Len;
          end loop;
          Check (G.Plies = 10 and then Again (1 .. L2) = First_Line (1 .. Len)
-                and then G.Clock (White) = 600_000 - 5 * 500
-                and then G.Clock (Black) = 600_000 - 5 * 500,
+                and then G.Clock (White) = 15_000 - 5 * 500
+                and then G.Clock (Black) = 15_000 - 5 * 500,
                 "Auto plays 10 plies in 5 s, same seed same moves, clocks run");
       end;
       Toggle_Run (G);
@@ -221,7 +221,6 @@ begin
       declare
          Index : Positive;
          Info  : Ply_Info;
-         Sum   : Integer := 0;
          function Chosen (Line : String) return String is
             T : SAN_Text;
          begin
@@ -238,12 +237,29 @@ begin
          Put_Line ("     opening choice: " & First_Move);
          Check (First_Move = "e4" or else First_Move = "d4" or else First_Move = "Nf3"
                 or else First_Move = "Nc3", "fitness opens with e4, d4, Nf3 or Nc3");
-         for T in Term loop
-            Sum := Sum + Info.Values (T);
-         end loop;
-         Check (Info.Auto and then Info.N_Cands = Max_Cands and then Sum = Info.Score
-                and then Info.Cands (1).Score = Info.Score, "candidates and term breakdown add up");
+         Put_Line ("     depth" & Info.Depth'Image & "," & Info.Nodes'Image & " nodes, expects "
+                   & Info.Cands (1).Reply.Data (1 .. Info.Cands (1).Reply.Len));
+         Check (Info.Auto and then Info.N_Cands = Max_Cands and then Info.Depth >= 3
+                and then Info.Cands (1).Score = Info.Score and then Info.Cands (1).Reply.Len > 0
+                and then Info.Cands (2).Score <= Info.Score and then Info.Cands (3).Score <= Info.Cands (2).Score,
+                "search: depth 3+, three ranked candidates with expected replies");
          Check (Chosen ("e4 Nf6 Nc3 Ng4") = "Qxg4", "fitness takes a free knight (Qxg4)");
+         --  Robert's v0.3 game (seed 1650314016): 5.Ne5? dropped d4, 8...e3? allowed Nxc7+.
+         declare
+            M5 : constant String := Chosen ("Nf3 Nc6 Nc3 Nf6 d4 d5 e4 dxe4");
+         begin
+            Put_Line ("     before 5.Ne5: " & M5 & " (expects " & Info.Cands (1).Reply.Data (1 .. Info.Cands (1).Reply.Len)
+                      & ", score" & Info.Score'Image & ", depth" & Info.Depth'Image & ")");
+            Check (M5 /= "Ne5" and then M5 /= "Ng5" and then M5 /= "Nh4" and then M5 /= "Nd2"
+                   and then M5 /= "Ng1" and then M5 /= "?", "Robert's game: no 5.Ne5 (keeps d4 defended)");
+         end;
+         declare
+            M8 : constant String := Chosen ("Nf3 Nc6 Nc3 Nf6 d4 d5 e4 dxe4 Ne5 Qxd4 Qxd4 Nxd4 Bb5+ Nxb5 Nxb5");
+         begin
+            Put_Line ("     before 8...e3: " & M8 & " (expects " & Info.Cands (1).Reply.Data (1 .. Info.Cands (1).Reply.Len)
+                      & ", score" & Info.Score'Image & ", depth" & Info.Depth'Image & ")");
+            Check (M8 /= "e3" and then M8 /= "?", "Robert's game: no 8...e3 (meets the Nxc7+ fork)");
+         end;
          Check (Chosen ("f3 e5 g4") = "Qh4#", "always plays mate in one (Qh4#)");
          New_Game (G, 7, 600_000);
          Check (G.W (White) /= G.W (Black)
@@ -316,7 +332,7 @@ begin
 
    --  Chess.API
    Chess.API.Init;
-   Chess.API.New_Game (99, 600_000);
+   Chess.API.New_Game (99, 15_000);
    Check (Chess.API.Piece_At (4) = Piece'Pos (W_King)
           and then Chess.API.Piece_At (16#74#) = Piece'Pos (B_King)
           and then Chess.API.Piece_At (8) = -1
@@ -332,9 +348,9 @@ begin
    Check (Chess.API.Click (16#14#) = 0 and then Chess.API.Selected = -1
           and then Chess.API.Is_Target (16#34#) = 0
           and then Chess.API.In_Check = 0 and then Chess.API.King_Square (1) = 16#74#
-          and then Chess.API.Status = 0 and then Chess.API.Clock (0) < 600_000,
+          and then Chess.API.Status = 0 and then Chess.API.Clock (0) < 15_000,
           "API click ignored while viewing history; status and clocks");
-   Chess.API.New_Game (99, 600_000);
+   Chess.API.New_Game (99, 15_000);
    Check (Chess.API.Side_To_Move = 0, "API side to move");
    Check (Chess.API.Fen_Len = Start_FEN'Length, "API FEN length");
    declare

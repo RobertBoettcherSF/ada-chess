@@ -74,6 +74,8 @@ package body Chess.Game is
       G.Status := Ongoing;
       G.Selected := -1;
       G.Promo_To := -1;
+      G.Search.Active := False;
+      G.Search.Done := False;
       Generate_Legal (G.Current, G.Legal);
    end New_Game;
 
@@ -104,12 +106,14 @@ package body Chess.Game is
       G.Selected := -1;
       G.Promo_To := -1;
       G.Turn_Clock := G.Clock (G.Current.Side);
+      G.Search.Active := False;
       Refresh_Status (G);
    end Play_With;
 
+   No_SAN : constant SAN_Text := (Data => [others => ' '], Len => 0);
    Human_Info : constant Ply_Info :=
-     (Think_Ms => 0, Auto => False, N_Legal => 0, Score => 0, N_Cands => 0,
-      Cands => [others => (SAN => (Data => [others => ' '], Len => 0), Score => 0)],
+     (Think_Ms => 0, Auto => False, N_Legal => 0, Score => 0, Depth => 0, Nodes => 0,
+      N_Cands => 0, Cands => [others => (SAN => No_SAN, Reply => No_SAN, Score => 0)],
       Values => [others => 0]);
 
    procedure Play (G : in out Game_State; Index : Positive) is
@@ -117,29 +121,71 @@ package body Chess.Game is
       Play_With (G, Index, Human_Info);
    end Play;
 
-   ------------
-   -- Choose --
-   ------------
+   ------------------
+   -- Think_Budget --
+   ------------------
 
-   procedure Choose
+   function Think_Budget (G : Game_State) return Natural is
+      C      : constant Natural := G.Clock (G.Current.Side);
+      Avail  : constant Natural :=
+        (if C > Reserve_Ms then (C - Reserve_Ms) / 10_000 * 10_000 else 0);
+      Target : Natural := Avail / Moves_To_Go;
+      Critical : constant Boolean :=
+        In_Check (G.Current, G.Current.Side)
+        or else (G.Plies > 0 and then G.Moves (G.Plies).Kind in Capture | En_Passant);
+   begin
+      if Critical then
+         Target := Target * 2;          --  tactics: think longer
+      elsif G.Current.Fullmove <= 4 then
+         Target := Target / 2;          --  opening: shorter
+      end if;
+      Target := Natural'Min (Target, Natural'Min (Avail / 8, Max_Target_Ms));
+      return Target * Chess.Search.Nodes_Per_Ms;
+   end Think_Budget;
+
+   procedure Start_Think (G : in out Game_State) is
+   begin
+      Chess.Search.Start (G.Search, G.Current, G.Legal, G.W (G.Current.Side),
+                          G.Plies, Think_Budget (G));
+   end Start_Think;
+
+   --  Picks the move from a finished search and fills Info.
+   procedure Finish_Think
      (G : in out Game_State; Index : out Positive; Info : out Ply_Info)
    is
-      Us     : constant Color := G.Current.Side;
-      Them   : constant Color := Opponent (Us);
-      Scores : array (1 .. Max_Moves) of Integer := [others => 0];
-      Mates  : array (1 .. Max_Moves) of Boolean := [others => False];
-      Order  : array (1 .. Max_Cands) of Natural := [others => 0];
-      Values : Term_Values;
+      Us    : constant Color := G.Current.Side;
+      Them  : constant Color := Opponent (Us);
+      R     : Chess.Search.Ranked;
+      N     : Move_Count;
+      Ties  : Positive := 1;
+      Pick  : Positive;
+      K     : Natural := 1;
 
-      procedure Score_Move (I : Positive; Score : out Integer; V : out Term_Values; Is_Mate : out Boolean) is
+      function Score_Of (I : Positive) return Integer is (G.Search.Best_Scores (I));
+
+      procedure Reply_SAN (I : Positive; T : out SAN_Text) is
+         U : Undo_Info;
+         L : Move_List;
+      begin
+         T := No_SAN;
+         if G.Search.Best_Has_Reply (I) then
+            Make_Move (G.Current, G.Legal.Items (I), U);
+            Generate_Legal (G.Current, L);
+            To_SAN (G.Current, L, G.Search.Best_Replies (I), T);
+            Unmake_Move (G.Current, G.Legal.Items (I), U);
+         end if;
+      end Reply_SAN;
+
+      --  Term breakdown of the position right after the chosen move.
+      procedure Values_Of (I : Positive; V : out Term_Values) is
          M       : constant Move := G.Legal.Items (I);
          Moved   : constant Piece_Kind := Kind_Of (G.Current.Cells (M.From));
-         Capture : constant Boolean := G.Current.Cells (M.To) /= Empty or else M.Kind = En_Passant;
+         Took    : constant Boolean := M.Kind in Capture | En_Passant;
          U       : Undo_Info;
          Replies : Move_List;
          King_N  : Natural := 0;
          Reps    : Positive := 1;
-         Ctx     : Move_Context;
+         Sc      : Integer;
       begin
          Make_Move (G.Current, M, U);
          Generate_Legal (G.Current, Replies);
@@ -148,81 +194,62 @@ package body Chess.Game is
                King_N := King_N + 1;
             end if;
          end loop;
-         --  Earlier occurrences of the new position since the last
-         --  irreversible move (plies Plies + 1 - Halfmove .. Plies).
          for J in Integer'Max (0, G.Plies + 1 - G.Current.Halfmove) .. G.Plies loop
             if G.Keys (J) = G.Current.Key then
                Reps := Reps + 1;
             end if;
          end loop;
-         Ctx := (Us => Us, Moved_Kind => Moved, Was_Capture => Capture,
-                 Was_Promotion => M.Promo /= Empty,
-                 Own_Move_No => U.Fullmove, Replies => Replies.Count,
-                 King_Replies => King_N, Gives_Check => In_Check (G.Current, Them),
-                 Repetitions => Reps);
-         Is_Mate := Replies.Count = 0 and then Ctx.Gives_Check;
-         Evaluate (G.Current, Ctx, G.W (Us), V, Score);
+         Evaluate (G.Current,
+                   (Us => Us, Moved_Kind => Moved, Was_Capture => Took,
+                    Was_Promotion => M.Promo /= Empty, Own_Move_No => U.Fullmove,
+                    Replies => Replies.Count, King_Replies => King_N,
+                    Gives_Check => In_Check (G.Current, Them), Repetitions => Reps),
+                   G.W (Us), V, Sc);
          Unmake_Move (G.Current, M, U);
-      end Score_Move;
-
-      Best      : Integer := Integer'First;
-      Any_Mate  : Boolean := False;
-      Ties      : Natural := 0;
-      Pick      : Positive;
-      Seen      : Natural := 0;
-      Dummy     : Boolean;
+      end Values_Of;
    begin
-      for I in 1 .. G.Legal.Count loop
-         Score_Move (I, Scores (I), Values, Mates (I));
-         Any_Mate := Any_Mate or else Mates (I);
+      Chess.Search.Ranking (G.Search, R, N);
+      while Ties < N and then Score_Of (R (Ties + 1)) = Score_Of (R (1)) loop
+         Ties := Ties + 1;
       end loop;
-      --  Mate in one is always played; otherwise the best score.
-      for I in 1 .. G.Legal.Count loop
-         if (not Any_Mate or else Mates (I)) and then Scores (I) > Best then
-            Best := Scores (I);
-         end if;
-      end loop;
-      for I in 1 .. G.Legal.Count loop
-         if (not Any_Mate or else Mates (I)) and then Scores (I) = Best then
-            Ties := Ties + 1;
-         end if;
-      end loop;
-      Chess.Random.Pick (G.Rng, Positive'Max (Ties, 1), Pick);
-      Index := 1;
-      for I in 1 .. G.Legal.Count loop
-         if (not Any_Mate or else Mates (I)) and then Scores (I) = Best then
-            Seen := Seen + 1;
-            if Seen = Pick then
-               Index := I;
-            end if;
-         end if;
-      end loop;
-      --  Top candidates: the chosen move first, then the next best.
-      Order (1) := Index;
-      for K in 2 .. Max_Cands loop
-         for I in 1 .. G.Legal.Count loop
-            if (for all J in 1 .. K - 1 => Order (J) /= I)
-              and then (Order (K) = 0 or else Scores (I) > Scores (Order (K)))
-            then
-               Order (K) := I;
-            end if;
-         end loop;
-      end loop;
+      Chess.Random.Pick (G.Rng, Ties, Pick);
+      Index := R (Pick);
       Info := Human_Info;
       Info.Auto := True;
-      Info.Score := Scores (Index);
-      for K in 1 .. Max_Cands loop
-         if Order (K) in 1 .. G.Legal.Count then
-            Info.N_Cands := K;
-            To_SAN (G.Current, G.Legal, G.Legal.Items (Order (K)), Info.Cands (K).SAN);
-            Info.Cands (K).Score := Scores (Order (K));
+      Info.Score := Score_Of (Index);
+      Info.Depth := G.Search.Best_Depth;
+      Info.Nodes := G.Search.Nodes;
+      --  Candidates: the chosen move, then the rest of the ranking.
+      Info.Cands (1).SAN := No_SAN;
+      To_SAN (G.Current, G.Legal, G.Legal.Items (Index), Info.Cands (1).SAN);
+      Reply_SAN (Index, Info.Cands (1).Reply);
+      Info.Cands (1).Score := Info.Score;
+      Info.N_Cands := 1;
+      while Info.N_Cands < Max_Cands and then K <= N loop
+         if R (K) /= Index then
+            Info.N_Cands := Info.N_Cands + 1;
+            To_SAN (G.Current, G.Legal, G.Legal.Items (R (K)), Info.Cands (Info.N_Cands).SAN);
+            Reply_SAN (R (K), Info.Cands (Info.N_Cands).Reply);
+            Info.Cands (Info.N_Cands).Score := Score_Of (R (K));
          end if;
+         K := K + 1;
       end loop;
-      declare
-         S : Integer;
-      begin
-         Score_Move (Index, S, Info.Values, Dummy);
-      end;
+      Values_Of (Index, Info.Values);
+      G.Search.Active := False;
+   end Finish_Think;
+
+   ------------
+   -- Choose --
+   ------------
+
+   procedure Choose
+     (G : in out Game_State; Index : out Positive; Info : out Ply_Info) is
+   begin
+      Start_Think (G);
+      while not G.Search.Done loop
+         Chess.Search.Step (G.Search, G.Keys, Natural'Last / 4);
+      end loop;
+      Finish_Think (G, Index, Info);
    end Choose;
 
    ----------------
@@ -244,6 +271,7 @@ package body Chess.Game is
    procedure Set_Auto (G : in out Game_State; C : Color; On : Boolean) is
    begin
       G.Auto (C) := On;
+      G.Search.Active := False;
       G.Selected := -1;
       G.Promo_To := -1;
    end Set_Auto;
@@ -261,6 +289,7 @@ package body Chess.Game is
       if Can_Claim (G) then
          G.Status := (if Repetitions (G) >= 3 then Draw_Threefold else Draw_Fifty);
          G.Running := False;
+         G.Search.Active := False;
          G.Selected := -1;
          G.Promo_To := -1;
       end if;
@@ -292,15 +321,34 @@ package body Chess.Game is
          return;
       end if;
       G.Clock (Side) := G.Clock (Side) - Elapsed;
-      if G.Auto (Side) then
+      if G.Auto (Side) and then G.Plies < Max_Plies and then G.Legal.Count > 0 then
          G.Waited := Natural'Min (G.Waited + Elapsed, Max_Tick);
-         if G.Waited >= Auto_Interval then
-            if Can_Claim (G) then
+         if Can_Claim (G) then
+            if G.Waited >= Auto_Interval then
                Claim_Draw (G);
-            elsif G.Plies < Max_Plies and then G.Legal.Count > 0 then
-               Choose (G, Index, Info);
-               Play_With (G, Index, Info);
+               Changed := True;
             end if;
+            return;
+         end if;
+         if not G.Search.Active then
+            Start_Think (G);
+         end if;
+         if not G.Search.Done then
+            --  About 80 % of a tick's time worth of nodes (at most 50 ms
+            --  worth, so a slow host cannot snowball into longer ticks).
+            Chess.Search.Step (G.Search, G.Keys,
+                               Natural'Max (1, Natural'Min (Elapsed, 50) * Chess.Search.Nodes_Per_Ms * 4 / 5));
+            --  Emergency only: never let a think run into the reserve.
+            if not G.Search.Done and then G.Clock (Side) < Reserve_Ms / 2
+              and then G.Search.Best_Depth >= 2
+            then
+               Chess.Search.Stop (G.Search);
+            end if;
+            Changed := True;     --  the engine panel shows the think
+         end if;
+         if G.Search.Done and then G.Waited >= Auto_Interval then
+            Finish_Think (G, Index, Info);
+            Play_With (G, Index, Info);
             Changed := True;
          end if;
       end if;

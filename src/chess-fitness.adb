@@ -106,7 +106,6 @@ package body Chess.Fitness is
       F    : Term_Values := [others => 0];
       Ours, Theirs : Attack_Map;
       Mat  : Integer := 0;
-      Home_Rank : constant Rank_Index := (if Them = White then 0 else 7);
    begin
       Attacks (P, Us, Ours);
       Attacks (P, Them, Theirs);
@@ -123,20 +122,22 @@ package body Chess.Fitness is
                if K = Pawn then
                   F (Pawn_Advance) := F (Pawn_Advance) + Sign * Adv;
                end if;
-               if C = Us and then K = Pawn and then Ctx.Own_Move_No <= 4
+               --  Opening terms count for both sides (ours minus theirs), so
+               --  the score means the same at every search depth.
+               if K = Pawn and then Ctx.Own_Move_No <= 4
                  and then File_Of (S) in 3 | 4 and then Adv > 0
                then
-                  F (Centre_Pawns) := F (Centre_Pawns) + 1;
+                  F (Centre_Pawns) := F (Centre_Pawns) + Sign;
                end if;
-               if C = Us and then K = Knight and then Ctx.Own_Move_No <= 4
-                 and then Rank_Of (S) /= (if Us = White then 0 else 7)
+               if K = Knight and then Ctx.Own_Move_No <= 4
+                 and then Rank_Of (S) /= (if C = White then 0 else 7)
                then
-                  F (Knight_Develop) := F (Knight_Develop) + (if File_Of (S) in 2 | 5 then 2 else 1);
+                  F (Knight_Develop) := F (Knight_Develop) + Sign * (if File_Of (S) in 2 | 5 then 2 else 1);
                end if;
-               if C = Them and then K in Knight | Bishop and then Rank_Of (S) = Home_Rank
+               if K in Knight | Bishop and then Rank_Of (S) = (if C = White then 0 else 7)
                  and then File_Of (S) in 1 | 2 | 5 | 6
                then
-                  F (Hinder_Develop) := F (Hinder_Develop) + 1;
+                  F (Hinder_Develop) := F (Hinder_Develop) - Sign;   --  theirs at home minus ours
                end if;
                --  Our piece en prise (pawns are exempt: the pawn-honour rule).
                if C = Us and then K not in Pawn | King and then Theirs (S).Count > 0 then
@@ -157,12 +158,16 @@ package body Chess.Fitness is
       F (Pawn_Capture) := (if Ctx.Moved_Kind = Pawn and then Ctx.Was_Capture then 1 else 0);
       declare
          KS : constant Square := P.Kings (Them);
+         OS : constant Square := P.Kings (Us);
       begin
          for D in -17 .. 17 loop
-            if D in -17 .. -15 | -1 .. 1 | 15 .. 17
-              and then Valid (Integer (KS) + D)
-            then
-               F (King_Pressure) := F (King_Pressure) + Ours (Square (Integer (KS) + D)).Count;
+            if D in -17 .. -15 | -1 .. 1 | 15 .. 17 then
+               if Valid (Integer (KS) + D) then
+                  F (King_Pressure) := F (King_Pressure) + Ours (Square (Integer (KS) + D)).Count;
+               end if;
+               if Valid (Integer (OS) + D) then
+                  F (King_Pressure) := F (King_Pressure) - Theirs (Square (Integer (OS) + D)).Count;
+               end if;
             end if;
          end loop;
       end;

@@ -4,6 +4,8 @@ with Chess.Notation;
 with Chess.Movegen;
 with Chess.Fitness; use Chess.Fitness;
 with Chess.Game;
+with Chess.Search;
+use type Chess.Game.Status_Kind;
 
 package body Chess.API is
 
@@ -200,6 +202,80 @@ package body Chess.API is
          return Integer_32 (S.Len);
       end;
    end Ply_Cand_SAN;
+
+   function Put_Text (S : Chess.Notation.SAN_Text) return Integer_32 is
+   begin
+      for J in 1 .. S.Len loop
+         Text (J) := S.Data (J);
+      end loop;
+      return Integer_32 (S.Len);
+   end Put_Text;
+
+   function Ply_Cand_Reply (N : Integer_32; K : Integer_32) return Integer_32 is
+     (if Valid_Cand (N, K) then Put_Text (G.Infos (Positive (N)).Cands (Positive (K)).Reply) else 0);
+
+   function Ply_Depth (N : Integer_32) return Integer_32 is
+     (if Valid_Ply (N) then Integer_32 (G.Infos (Positive (N)).Depth) else 0);
+
+   function Ply_Nodes (N : Integer_32) return Integer_32 is
+     (if Valid_Ply (N) then Integer_32 (G.Infos (Positive (N)).Nodes) else 0);
+
+   function Thinking return Boolean is
+     (G.Search.Active and then G.Status = Chess.Game.Ongoing
+      and then G.Auto (G.Current.Side));
+
+   function Think_Active return Integer_32 is (if Thinking then 1 else 0);
+
+   function Think_Depth return Integer_32 is
+     (if Thinking then Integer_32 (G.Search.Best_Depth) else 0);
+
+   function Think_Nodes return Integer_32 is
+     (if Thinking then Integer_32 (G.Search.Nodes) else 0);
+
+   --  Best root move of the last completed iteration, or 0.
+   function Think_Index return Natural is
+      R : Chess.Search.Ranked;
+      N : Natural;
+   begin
+      if not Thinking or else G.Search.Best_Depth = 0 then
+         return 0;
+      end if;
+      Chess.Search.Ranking (G.Search, R, N);
+      return R (1);
+   end Think_Index;
+
+   function Think_Best return Integer_32 is
+      I : constant Natural := Think_Index;
+      T : Chess.Notation.SAN_Text;
+   begin
+      if I = 0 then
+         return 0;
+      end if;
+      Chess.Notation.To_SAN (G.Current, G.Legal, G.Legal.Items (I), T);
+      return Put_Text (T);
+   end Think_Best;
+
+   function Think_Reply return Integer_32 is
+      I : constant Natural := Think_Index;
+      T : Chess.Notation.SAN_Text;
+      U : Chess.Movegen.Undo_Info;
+      L : Chess.Movegen.Move_List;
+   begin
+      if I = 0 or else not G.Search.Best_Has_Reply (I) then
+         return 0;
+      end if;
+      Chess.Movegen.Make_Move (G.Current, G.Legal.Items (I), U);
+      Chess.Movegen.Generate_Legal (G.Current, L);
+      Chess.Notation.To_SAN (G.Current, L, G.Search.Best_Replies (I), T);
+      Chess.Movegen.Unmake_Move (G.Current, G.Legal.Items (I), U);
+      return Put_Text (T);
+   end Think_Reply;
+
+   function Think_Score return Integer_32 is
+      I : constant Natural := Think_Index;
+   begin
+      return (if I = 0 then 0 else Integer_32 (G.Search.Best_Scores (I)));
+   end Think_Score;
 
    function Ply_Cand_Score (N : Integer_32; K : Integer_32) return Integer_32 is
      (if Valid_Cand (N, K) then Integer_32 (G.Infos (Positive (N)).Cands (Positive (K)).Score) else 0);

@@ -38,7 +38,7 @@ for F in ../../src/chess.ads ../../src/chess-types.ads \
          ../../src/chess-zobrist.adb ../../src/chess-random.adb \
          ../../src/chess-board.adb ../../src/chess-movegen.adb \
          ../../src/chess-notation.adb ../../src/chess-rules.adb \
-        ../../src/chess-fitness.adb ../../src/chess-game.adb \
+        ../../src/chess-fitness.adb ../../src/chess-search.adb ../../src/chess-game.adb \
          ../../src/chess-api.adb; do
   "$CC" $FLAGS -I../../src "$F"
 done
@@ -50,13 +50,23 @@ ce_set_auto ce_toggle_run ce_running ce_tick ce_click ce_selected ce_is_target \
 ce_clock ce_status ce_plies ce_view_ply ce_nav ce_last_from ce_last_to \
 ce_legal_count ce_seed ce_result ce_can_claim ce_claim ce_pending_promo ce_promote \
 ce_term_count ce_weight ce_weights_hash_hi ce_weights_hash_lo ce_ply_think ce_ply_auto \
-ce_ply_legal ce_ply_score ce_ply_term ce_ply_cands ce_ply_cand_san ce_ply_cand_score"
+ce_ply_legal ce_ply_score ce_ply_term ce_ply_cands ce_ply_cand_san ce_ply_cand_score \
+ce_ply_depth ce_ply_nodes ce_ply_cand_reply ce_think_active ce_think_depth ce_think_nodes \
+ce_think_best ce_think_score ce_think_reply"
 set --
 for E in $EXPORTS; do set -- "$@" "--export=$E"; done
 "$LD" --no-entry --allow-undefined --strip-all "$@" \
   -z stack-size=1048576 --initial-memory=16777216 \
   -o chess.wasm ./*.o
 cd ../..
+# Every Ada symbol must be linked in: the only import allowed is the
+# runtime's last-chance handler (a missing unit would otherwise link as an
+# import thanks to --allow-undefined).
+if command -v node >/dev/null; then
+  node -e 'const m = new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));
+    const bad = WebAssembly.Module.imports(m).filter((i) => i.name !== "__gnat_put_exception");
+    if (bad.length) { console.error("unexpected wasm imports:", bad.map((i) => i.name).join(" ")); process.exit(1); }' obj/wasm/chess.wasm
+fi
 python3 tools/embed.py obj/wasm/chess.wasm web/template.html docs/index.html "$STAMP"
 printf '%s\n' "$STAMP" > docs/version.txt
 echo "Built docs/index.html: $STAMP ($(wc -c < obj/wasm/chess.wasm) bytes of WebAssembly)"

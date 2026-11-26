@@ -1,0 +1,420 @@
+package body Chess.Search is
+
+   --  Nodes one root move may use at depth 3 and beyond before the
+   --  iteration is abandoned (keeps each host tick short).
+   Hard_Root : constant := 300 * Nodes_Per_Ms;
+
+   type Last_Move is record
+      Kind      : Piece_Kind;
+      Capture   : Boolean;
+      Promotion : Boolean;
+   end record;
+
+   function Is_Noisy (M : Move) return Boolean is
+     (M.Kind in Capture | En_Passant or else M.Promo /= Empty);
+
+   function Order_Key (P : Position; M : Move) return Integer is
+      Victim : constant Integer :=
+        (if M.Kind = En_Passant then 100
+         elsif M.Kind = Capture then Piece_Value (Kind_Of (P.Cells (M.To))) else 0);
+      Key : Integer := 0;
+   begin
+      if M.Kind in Capture | En_Passant then
+         Key := 10_000 + 10 * Victim - Piece_Value (Kind_Of (P.Cells (M.From))) / 10;
+      end if;
+      if M.Promo /= Empty then
+         Key := Key + 9_000 + Piece_Value (Kind_Of (M.Promo));
+      end if;
+      return Key;
+   end Order_Key;
+
+   function Info_Of (P : Position; M : Move) return Last_Move is
+     ((Kind      => Kind_Of (P.Cells (M.From)),
+       Capture   => M.Kind in Capture | En_Passant,
+       Promotion => M.Promo /= Empty));
+
+   -----------
+   -- Start --
+   -----------
+
+   procedure Start
+     (S : in out Search_State; P : Position; Legal : Move_List;
+      W : Weight_Array; Plies : Natural; Budget : Natural)
+   is
+      Keys : array (1 .. Max_Moves) of Integer := [others => 0];
+      U    : Undo_Info;
+      L    : Move_List;
+   begin
+      S.Active := True;
+      S.Done := False;
+      S.Root := P;
+      S.Legal := Legal;
+      S.W := W;
+      S.Hist_Plies := Plies;
+      S.Depth := 2;
+      S.Next := 1;
+      S.Best_Depth := 0;
+      S.Mate_In_One := 0;
+      S.Nodes := 0;
+      S.Budget := Budget;
+      S.Iter_Start := 0;
+      S.Exact := [others => False];
+      S.Has_Reply := [others => False];
+      S.Best_Exact := [others => False];
+      S.Best_Has_Reply := [others => False];
+      S.Scores := [others => 0];
+      S.Best_Scores := [others => 0];
+      S.Killers := [others => [others => (From => 0, To => 0, Kind => Quiet, Promo => Empty)]];
+      --  Root order: captures and promotions first (MVV-LVA).
+      for I in 1 .. Legal.Count loop
+         Keys (I) := Order_Key (P, Legal.Items (I));
+         S.Order (I) := I;
+      end loop;
+      for I in 2 .. Legal.Count loop
+         declare
+            J : Natural := I;
+            X : constant Move_Count := S.Order (I);
+         begin
+            while J > 1 and then Keys (S.Order (J - 1)) < Keys (X) loop
+               S.Order (J) := S.Order (J - 1);
+               J := J - 1;
+            end loop;
+            S.Order (J) := X;
+         end;
+      end loop;
+      --  Mate in one is always played.
+      for I in 1 .. Legal.Count loop
+         Make_Move (S.Root, Legal.Items (I), U);
+         Generate_Legal (S.Root, L);
+         if L.Count = 0 and then In_Check (S.Root, S.Root.Side) then
+            S.Mate_In_One := I;
+         end if;
+         Unmake_Move (S.Root, Legal.Items (I), U);
+         S.Nodes := S.Nodes + 1;
+         exit when S.Mate_In_One > 0;
+      end loop;
+      if S.Mate_In_One > 0 then
+         S.Best_Depth := 1;
+         S.Best_Scores (S.Mate_In_One) := Mate_Value - 1;
+         S.Best_Exact (S.Mate_In_One) := True;
+         S.Done := True;
+      end if;
+   end Start;
+
+   ----------
+   -- Stop --
+   ----------
+
+   procedure Stop (S : in out Search_State) is
+   begin
+      if S.Best_Depth = 0 then
+         S.Best_Depth := S.Depth;
+         S.Best_Scores := S.Scores;
+         S.Best_Exact := S.Exact;
+         S.Best_Replies := S.Replies;
+         S.Best_Has_Reply := S.Has_Reply;
+         if (for all I in 1 .. S.Legal.Count => not S.Best_Exact (I)) then
+            S.Best_Exact (S.Order (1)) := True;
+         end if;
+      end if;
+      S.Done := True;
+   end Stop;
+
+   ----------
+   -- Step --
+   ----------
+
+   procedure Step
+     (S : in out Search_State; Keys : Key_History; Slice : Natural)
+   is
+      Aborted    : Boolean := False;
+      Move_Nodes : Natural := 0;
+
+      function Repetitions (P : Position; Ply : Natural) return Positive is
+         Reps : Positive := 1;
+         D    : Natural := 2;
+         K    : Unsigned_64;
+      begin
+         while D <= P.Halfmove loop
+            if D <= Ply then
+               K := S.Path (Ply - D);
+            elsif D - Ply <= S.Hist_Plies then
+               K := Keys (S.Hist_Plies - (D - Ply));
+            else
+               exit;
+            end if;
+            if K = P.Key then
+               Reps := Reps + 1;
+            end if;
+            D := D + 2;
+         end loop;
+         return Reps;
+      end Repetitions;
+
+      function Node
+        (P : in out Position; Depth : Integer; Alpha_In, Beta : Integer;
+         Ply : Natural; Bonus : Integer; Last : Last_Move;
+         Best : out Move; Has_Best : out Boolean) return Integer
+      is
+         L      : Move_List;
+         In_Chk : Boolean;
+         Reps   : Positive;
+         Alpha  : Integer := Alpha_In;
+         Best_V : Integer;
+         Q_Search : constant Boolean := Depth <= 0;
+         Mover  : constant Color := Opponent (P.Side);
+
+         function Leaf (R : Positive) return Integer is
+            King_N : Natural := 0;
+            V      : Term_Values;
+            Sc     : Integer;
+            Ctx    : Move_Context;
+         begin
+            for J in 1 .. L.Count loop
+               if L.Items (J).From = P.Kings (P.Side) then
+                  King_N := King_N + 1;
+               end if;
+            end loop;
+            Ctx := (Us => Mover, Moved_Kind => Last.Kind, Was_Capture => Last.Capture,
+                    Was_Promotion => Last.Promotion,
+                    Own_Move_No => (if Mover = White then P.Fullmove
+                                    else Integer'Max (1, P.Fullmove - 1)),
+                    Replies => L.Count, King_Replies => King_N,
+                    Gives_Check => In_Chk, Repetitions => R);
+            Evaluate (P, Ctx, S.W, V, Sc);
+            return Bonus - Sc;
+         end Leaf;
+
+         Last_MB : Integer;
+         Keys_O  : array (1 .. Max_Moves) of Integer;
+         Done_M  : array (1 .. Max_Moves) of Boolean := [others => False];
+         U       : Undo_Info;
+      begin
+         Best := (From => 0, To => 0, Kind => Quiet, Promo => Empty);
+         Has_Best := False;
+         S.Nodes := S.Nodes + 1;
+         Move_Nodes := Move_Nodes + 1;
+         if S.Depth > 2 and then (Move_Nodes > Hard_Root or else S.Nodes > 2 * S.Budget) then
+            Aborted := True;
+            return 0;
+         end if;
+         S.Path (Ply) := P.Key;
+         Generate_Legal (P, L);
+         In_Chk := In_Check (P, P.Side);
+         if L.Count = 0 then
+            return (if In_Chk then -(Mate_Value - Ply) else Leaf (1));
+         end if;
+         Reps := Repetitions (P, Ply);
+         if Reps >= 2 or else P.Halfmove >= 100 then
+            return Leaf (3);    --  a repetition counts as a draw in search
+         end if;
+         Last_MB :=
+           (if Last.Kind = Pawn and then Last.Capture then S.W (Pawn_Capture) / 100 else 0)
+           + (if In_Chk then S.W (Check) / 100 else 0)
+           + (if Last.Promotion then S.W (Promotion) / 100 else 0);
+         if Q_Search and then not In_Chk then
+            Best_V := Leaf (Reps);
+            if Best_V >= Beta or else Ply >= Max_Ply - 1 then
+               return Best_V;
+            end if;
+            Alpha := Integer'Max (Alpha, Best_V);
+         elsif Ply >= Max_Ply - 1 then
+            return Leaf (Reps);
+         else
+            Best_V := -Infinity;
+         end if;
+         for J in 1 .. L.Count loop
+            Keys_O (J) := Order_Key (P, L.Items (J));
+            if Keys_O (J) = 0 then
+               if L.Items (J) = S.Killers (Ply) (1) then
+                  Keys_O (J) := 5_000;
+               elsif L.Items (J) = S.Killers (Ply) (2) then
+                  Keys_O (J) := 4_000;
+               end if;
+            end if;
+         end loop;
+         loop
+            --  Next move by order key (selection, stable).
+            declare
+               Pick : Natural := 0;
+            begin
+               for J in 1 .. L.Count loop
+                  if not Done_M (J)
+                    and then (not Q_Search or else In_Chk or else Is_Noisy (L.Items (J)))
+                    and then (Pick = 0 or else Keys_O (J) > Keys_O (Pick))
+                  then
+                     Pick := J;
+                  end if;
+               end loop;
+               exit when Pick = 0;
+               Done_M (Pick) := True;
+               declare
+                  M     : constant Move := L.Items (Pick);
+                  Info  : constant Last_Move := Info_Of (P, M);
+                  R     : Move;
+                  Has_R : Boolean;
+                  V     : Integer;
+               begin
+                  Make_Move (P, M, U);
+                  V := -Node (P, Depth - 1, -Beta, -Alpha, Ply + 1, Last_MB - Bonus, Info, R, Has_R);
+                  Unmake_Move (P, M, U);
+                  if Aborted then
+                     return 0;
+                  end if;
+                  if V > Best_V then
+                     Best_V := V;
+                     Best := M;
+                     Has_Best := True;
+                  end if;
+                  if V > Alpha then
+                     Alpha := V;
+                  end if;
+                  if Alpha >= Beta then
+                     if not Is_Noisy (M) and then S.Killers (Ply) (1) /= M then
+                        S.Killers (Ply) (2) := S.Killers (Ply) (1);
+                        S.Killers (Ply) (1) := M;
+                     end if;
+                     exit;
+                  end if;
+               end;
+            end;
+         end loop;
+         return Best_V;
+      end Node;
+
+      procedure Finish_Iteration is
+         Best   : Integer := -Infinity;
+         Iter   : constant Natural := S.Nodes - S.Iter_Start;
+         Key    : array (1 .. Max_Moves) of Integer;
+      begin
+         S.Best_Depth := S.Depth;
+         S.Best_Scores := S.Scores;
+         S.Best_Exact := S.Exact;
+         S.Best_Replies := S.Replies;
+         S.Best_Has_Reply := S.Has_Reply;
+         for I in 1 .. S.Legal.Count loop
+            Key (I) := (if S.Exact (I) then S.Scores (I) else -Infinity + S.Scores (I) / 4);
+            if S.Exact (I) then
+               Best := Integer'Max (Best, S.Scores (I));
+            end if;
+         end loop;
+         --  Next iteration searches the best moves first (stable sort).
+         for I in 2 .. S.Legal.Count loop
+            declare
+               J : Natural := I;
+               X : constant Move_Count := S.Order (I);
+            begin
+               while J > 1 and then Key (S.Order (J - 1)) < Key (X) loop
+                  S.Order (J) := S.Order (J - 1);
+                  J := J - 1;
+               end loop;
+               S.Order (J) := X;
+            end;
+         end loop;
+         if S.Depth >= Max_Depth or else S.Legal.Count = 1
+           or else Is_Mate_Score (Best)
+           or else S.Nodes + 3 * Iter > S.Budget
+         then
+            S.Done := True;
+         else
+            S.Depth := S.Depth + 1;
+            S.Next := 1;
+            S.Iter_Start := S.Nodes;
+            S.Exact := [others => False];
+            S.Has_Reply := [others => False];
+         end if;
+      end Finish_Iteration;
+
+      Start_Nodes : constant Natural := S.Nodes;
+   begin
+      while not S.Done and then S.Nodes - Start_Nodes < Slice loop
+         if S.Next > S.Legal.Count then
+            Finish_Iteration;
+         else
+            declare
+               I       : constant Move_Count := S.Order (S.Next);
+               M       : constant Move := S.Legal.Items (I);
+               Info    : constant Last_Move := Info_Of (S.Root, M);
+               N_Exact : Natural := 0;
+               Third   : Integer := -Infinity;
+               Alpha   : Integer;
+               V       : Integer;
+               U       : Undo_Info;
+               R       : Move;
+               Has_R   : Boolean;
+            begin
+               --  Window: exact scores for anything that can still be in
+               --  the top three (ties included).
+               for K in 1 .. S.Next - 1 loop
+                  if S.Exact (S.Order (K)) then
+                     N_Exact := N_Exact + 1;
+                  end if;
+               end loop;
+               if N_Exact >= Max_Cands then
+                  declare
+                     Top : array (1 .. Max_Cands) of Integer := [others => -Infinity];
+                  begin
+                     for K in 1 .. S.Next - 1 loop
+                        if S.Exact (S.Order (K)) then
+                           declare
+                              X : Integer := S.Scores (S.Order (K));
+                              T : Integer;
+                           begin
+                              for J in Top'Range loop
+                                 if X > Top (J) then
+                                    T := Top (J);
+                                    Top (J) := X;
+                                    X := T;
+                                 end if;
+                              end loop;
+                           end;
+                        end if;
+                     end loop;
+                     Third := Top (Max_Cands);
+                  end;
+               end if;
+               Alpha := (if N_Exact >= Max_Cands then Third - 1 else -Infinity);
+               S.Path (0) := S.Root.Key;
+               Move_Nodes := 0;
+               Make_Move (S.Root, M, U);
+               V := -Node (S.Root, S.Depth - 1, -Infinity, -Alpha, 1, 0, Info, R, Has_R);
+               Unmake_Move (S.Root, M, U);
+               if Aborted then
+                  Stop (S);
+               else
+                  S.Scores (I) := V;
+                  S.Exact (I) := V > Alpha;
+                  S.Replies (I) := R;
+                  S.Has_Reply (I) := Has_R;
+                  S.Next := S.Next + 1;
+               end if;
+            end;
+         end if;
+      end loop;
+   end Step;
+
+   -------------
+   -- Ranking --
+   -------------
+
+   procedure Ranking (S : Search_State; R : out Ranked; Count : out Move_Count) is
+   begin
+      R := [others => 0];
+      Count := 0;
+      for I in 1 .. S.Legal.Count loop
+         if S.Best_Exact (I) then
+            declare
+               J : Natural := Count + 1;
+            begin
+               while J > 1 and then S.Best_Scores (R (J - 1)) < S.Best_Scores (I) loop
+                  R (J) := R (J - 1);
+                  J := J - 1;
+               end loop;
+               R (J) := I;
+               Count := Count + 1;
+            end;
+         end if;
+      end loop;
+   end Ranking;
+
+end Chess.Search;

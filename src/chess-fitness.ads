@@ -12,13 +12,13 @@ package Chess.Fitness is
      (Material,          --  our minus their material, centipawns
       Pawn_Advance,      --  our minus their pawn ranks advanced
       Pawn_Capture,      --  1 if a pawn captured (an honour, even if recaptured)
-      Centre_Pawns,      --  d/e pawns moved, during our first 4 moves
-      Knight_Develop,    --  knights out (c/f file = 2), during our first 4 moves
-      King_Pressure,     --  our attacks on the enemy king zone (3x3)
+      Centre_Pawns,      --  d/e pawns moved, ours minus theirs, during our first 4 moves
+      Knight_Develop,    --  knights out (c/f file = 2), ours minus theirs, first 4 moves
+      King_Pressure,     --  attacks on the enemy king zone (3x3), ours minus theirs
       King_Confinement,  --  8 minus the enemy king's legal moves
       Check,             --  1 if the enemy king is in check
       Hinder_Mobility,   --  minus the opponent's legal moves
-      Hinder_Develop,    --  opponent minors still on their home squares
+      Hinder_Develop,    --  opponent minors still at home minus ours
       Hanging,           --  minus our largest loss to one capture (pawns exempt)
       Promotion,         --  1 if the move promotes
       Mate,              --  1 if the move mates

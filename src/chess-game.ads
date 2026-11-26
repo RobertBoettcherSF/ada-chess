@@ -1,6 +1,7 @@
 --  One game: positions, move history with SAN, clocks, run/pause, Auto
---  sides (1-ply fitness move every Auto_Interval ms, ties broken by the
---  seeded RNG), human clicks with a promotion choice, draw rules, replay.
+--  sides (stepwise iterative-deepening search over the fitness, spread over
+--  ticks, at least Auto_Interval ms per move, ties broken by the seeded
+--  RNG), human clicks with a promotion choice, draw rules, replay.
 --  The host only forwards elapsed time, clicks and button presses.
 with Interfaces; use Interfaces;
 with Chess.Types; use Chess.Types;
@@ -8,17 +9,21 @@ with Chess.Board; use Chess.Board;
 with Chess.Movegen; use Chess.Movegen;
 with Chess.Notation; use Chess.Notation;
 with Chess.Fitness; use Chess.Fitness;
+with Chess.Search;
 
 package Chess.Game is
 
    --  Far above any game the 75-move and fivefold rules allow in practice;
    --  Ply_Limit is a safety stop only.
-   Max_Plies     : constant := 12_000;
+   Max_Plies     : constant := Chess.Search.Max_History;
    Auto_Interval : constant := 500;      --  ms between Auto moves
    Max_Tick      : constant := 10_000;   --  longest elapsed time per tick
    Max_Clock     : constant := 99 * 60 * 1_000;
    Max_Cands     : constant := 3;        --  candidates kept per Auto move
    Jitter_Percent : constant := 5;
+   Reserve_Ms    : constant := 10_000;   --  never planned into a think
+   Moves_To_Go   : constant := 40;
+   Max_Target_Ms : constant := 30_000;
 
    subtype Ply_Count is Natural range 0 .. Max_Plies;
    subtype Clock_Ms is Natural range 0 .. Max_Clock;
@@ -45,6 +50,7 @@ package Chess.Game is
 
    type Candidate is record
       SAN   : SAN_Text;
+      Reply : SAN_Text;              --  expected best reply (may be empty)
       Score : Integer;
    end record;
    type Candidate_Array is array (1 .. Max_Cands) of Candidate;
@@ -54,16 +60,18 @@ package Chess.Game is
       Think_Ms : Clock_Ms;          --  clock time used on the move
       Auto     : Boolean;
       N_Legal  : Move_Count;
-      Score    : Integer;           --  fitness of the chosen move (Auto)
+      Score    : Integer;           --  search score of the chosen move (Auto)
+      Depth    : Natural;           --  completed search depth (1 = mate in one)
+      Nodes    : Natural;
       N_Cands  : Natural range 0 .. Max_Cands;
       Cands    : Candidate_Array;   --  best first
-      Values   : Term_Values;       --  term breakdown of the chosen move
+      Values   : Term_Values;       --  term breakdown right after the chosen move
    end record;
 
    type Move_History is array (1 .. Max_Plies) of Move;
    type SAN_History is array (1 .. Max_Plies) of SAN_Text;
    type Info_History is array (1 .. Max_Plies) of Ply_Info;
-   type Key_History is array (0 .. Max_Plies) of Unsigned_64;
+   subtype Key_History is Chess.Search.Key_History;
    type Clocks is array (Color) of Clock_Ms;
    type Auto_Flags is array (Color) of Boolean;
    type Side_Weights is array (Color) of Weight_Array;
@@ -90,6 +98,7 @@ package Chess.Game is
       Status   : Status_Kind;
       Selected : Selection;          --  square of a human's chosen piece
       Promo_To : Selection;          --  target waiting for a promotion choice
+      Search   : Chess.Search.Search_State;   --  Auto think in progress
    end record;
 
    function Is_Consistent (G : Game_State) return Boolean is
@@ -136,8 +145,12 @@ package Chess.Game is
                  and then G.Status = Ongoing and then G.Plies < Max_Plies,
           Post => Is_Consistent (G) and then G.Plies = G.Plies'Old + 1;
 
-   --  The Auto choice for the side to move: best 1-ply fitness, mate-in-1
-   --  first, ties broken by the RNG. Fills Info (no move is played).
+   --  Node budget for the side to move's think (from its clock).
+   function Think_Budget (G : Game_State) return Natural;
+
+   --  The Auto choice for the side to move, searched to the end in one call
+   --  (the same search Tick spreads over ticks): mate in one first, ties
+   --  broken by the RNG. Fills Info (no move is played).
    procedure Choose
      (G : in out Game_State; Index : out Positive; Info : out Ply_Info)
      with Pre => Is_Consistent (G) and then G.Legal.Count > 0,

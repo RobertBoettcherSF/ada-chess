@@ -29,8 +29,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "test-shots")
 WASM = os.path.join(ROOT, "obj", "wasm", "chess.wasm")
 VIEWPORTS = [tuple(map(int, v.split("x"))) for v in os.environ.get("VIEWPORTS", "1280x800").split()]
-SEED_LINE = ["Nf3", "Nf6", "Nc3", "Nc6", "d4", "d5"]   # seed 12345, same as tests/selfplay
-FULL_SEED, FULL_RESULT, FULL_PLIES = 3, "1-0", 21          # tests/selfplay 1 3 v
+SEED_LINE = ["d4", "Nf6", "e3", "d5", "f4", "c6"]     # seed 12345, same as tools/selfplay_wasm.js
+FULL_SEED, FULL_RESULT, FULL_PLIES = 11, "1-0", 49         # node tools/selfplay_wasm.js 1 <seed>
 REQUIRED = ["schema", "stamp", "seeds", "test_key", "expected", "replay",
             "state_hash", "events", "errors", "environment", "custom"]
 
@@ -77,7 +77,9 @@ def side_file_ok(path, side, version):
     c = rep.get("custom", {})
     return (all(k in rep for k in REQUIRED) and rep["stamp"] == version and c.get("side") == side
             and len(c.get("W", [])) == 14 and len(c.get("Wh", "")) == 16 and len(c.get("th", [])) >= 1
-            and all(len(r) in (4, 7) for r in c["th"])), os.path.getsize(path)
+            and all(len(r) in (4, 9) for r in c["th"])
+            and all(r[5] >= 1 and r[6] >= 1 for r in c["th"] if len(r) == 9)
+            and any(">" in r[7] for r in c["th"] if len(r) == 9)), os.path.getsize(path)
 
 
 def game_checks(page, checks, name, w, h, downloads, version):
@@ -87,9 +89,13 @@ def game_checks(page, checks, name, w, h, downloads, version):
     sans = page.evaluate("adaChess.sans()")
     checks["seeded SAN line"] = sans[:6] == SEED_LINE
     body = page.inner_text("#moveBody")
-    checks["move list 1.Nf3 Nf6 2.Nc3"] = body.replace("\n", " ").startswith("1.Nf3 Nf6 2.Nc3")
-    checks["engine panel x (1 of n) + fitness"] = (" (1 of " in page.inner_text("#engBest")
-        and page.inner_text("#engEval").startswith("fitness ") and page.locator("#engCands").count() == 1)
+    checks["move list 1.d4 Nf6 2.e3"] = body.replace("\n", " ").startswith("1.d4 Nf6 2.e3")
+    page.wait_for_function("document.querySelector('#engInfo').textContent.includes('thinking')", timeout=10000)
+    think = page.inner_text("#engInfo")
+    checks["engine panel live: (1 of n), score, depth, nodes, expects"] = (
+        " (1 of " in page.inner_text("#engBest") and page.inner_text("#engEval").startswith("score ")
+        and "depth " in think and " nodes" in think)
+    print("     think:", page.inner_text("#engBest"), "|", page.inner_text("#engEval"), "|", think)
     before = len(downloads)
     with page.expect_download():
         page.click("#navPlay")
@@ -140,7 +146,7 @@ def game_checks(page, checks, name, w, h, downloads, version):
         page.wait_for_function("window.adaChess && window.adaChess.ready", timeout=15000)
         before = len(downloads)
         page.click("#navPlay")
-        page.wait_for_function("adaChess.result() > 0", timeout=90000)
+        page.wait_for_function("adaChess.result() > 0", timeout=400000)
         page.wait_for_timeout(1000)
         new = downloads[before:]
         checks[f"full Auto game ends {FULL_RESULT} in {FULL_PLIES} plies"] = (
@@ -150,6 +156,8 @@ def game_checks(page, checks, name, w, h, downloads, version):
         checks["game end downloads w + b side files"] = (
             len(new) == 2 and all(side_file_ok(d.path(), "b" if "-b-" in d.suggested_filename else "w", version)[0] for d in new))
         print("     end files:", [(d.suggested_filename, os.path.getsize(d.path())) for d in new])
+        for d in new:
+            d.save_as(os.path.join(SHOTS, d.suggested_filename))
 
 
 def main():
