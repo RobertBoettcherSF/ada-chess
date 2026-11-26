@@ -43,8 +43,29 @@ package body Chess.Board is
             return False;
          end if;
       end if;
-      return True;
+      return P.Key = Full_Key (P);
    end Is_Valid;
+
+   --------------
+   -- Full_Key --
+   --------------
+
+   function Full_Key (P : Position) return Interfaces.Unsigned_64 is
+      K : Interfaces.Unsigned_64 := Chess.Zobrist.Castle_Key (Mask_Of (P.Castling));
+   begin
+      for S in Square loop
+         if Is_On_Board (S) and then P.Cells (S) /= Empty then
+            K := K xor Chess.Zobrist.Piece_Key (P.Cells (S), S);
+         end if;
+      end loop;
+      if P.Side = Black then
+         K := K xor Chess.Zobrist.Side_Key;
+      end if;
+      if P.Has_EP and then Is_On_Board (P.EP) then
+         K := K xor Chess.Zobrist.EP_Key (File_Of (P.EP));
+      end if;
+      return K;
+   end Full_Key;
 
    --------------------
    -- Start_Position --
@@ -60,7 +81,8 @@ package body Chess.Board is
          Halfmove => 0,
          Fullmove => 1,
          Kings    => [White => Make_Square (4, 0),
-                      Black => Make_Square (4, 7)]);
+                      Black => Make_Square (4, 7)],
+         Key      => 0);
    begin
       for F in File_Index loop
          P.Cells (Make_Square (F, 0)) := Make_Piece (White, Back_Rank (F));
@@ -68,6 +90,7 @@ package body Chess.Board is
          P.Cells (Make_Square (F, 6)) := B_Pawn;
          P.Cells (Make_Square (F, 7)) := Make_Piece (Black, Back_Rank (F));
       end loop;
+      P.Key := Full_Key (P);
       return P;
    end Start_Position;
 
@@ -101,7 +124,8 @@ package body Chess.Board is
          EP       => 0,
          Halfmove => 0,
          Fullmove => 1,
-         Kings    => [others => 0]);
+         Kings    => [others => 0],
+         Key      => 0);
       I : Natural := Text'First;
 
       function At_End return Boolean is (I > Text'Last);
@@ -279,6 +303,7 @@ package body Chess.Board is
          end if;
       end if;
 
+      Q.Key := Full_Key (Q);
       if not Is_Valid (Q) then
          Fail (Bad_Position);
          return;
@@ -381,14 +406,6 @@ package body Chess.Board is
    ----------------
 
    function Board_Hash (P : Position) return Interfaces.Unsigned_64 is
-      F : constant FEN_Text := Get_FEN (P);
-      H : Interfaces.Unsigned_64 := 16#CBF2_9CE4_8422_2325#;
-   begin
-      for K in 1 .. F.Len loop
-         H := (H xor Interfaces.Unsigned_64 (Character'Pos (F.Data (K))))
-              * 16#0000_0100_0000_01B3#;
-      end loop;
-      return H;
-   end Board_Hash;
+     (P.Key);
 
 end Chess.Board;

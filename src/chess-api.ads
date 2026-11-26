@@ -1,42 +1,108 @@
---  Integer-only host interface (D-004). The host must call ce_init first;
---  the wasm build has no binder, so no elaboration code runs.
+--  Integer-only host interface (D-004). The host calls ce_init (or
+--  ce_new_game) first; the wasm build has no binder, so no elaboration
+--  code runs. Board queries read the view position (the replay ply).
 with System;
-with Interfaces;
-with Chess.Board;
+with Interfaces; use Interfaces;
+with Chess.Game;
 
 package Chess.API is
 
    procedure Init
      with Export, Convention => C, External_Name => "ce_init";
 
-   --  Piece code at a 0x88 square: 0 empty, 1 .. 6 white PNBRQK,
-   --  7 .. 12 black pnbrqk; -1 for a square off the board.
-   function Piece_At (Sq : Interfaces.Integer_32) return Interfaces.Integer_32
+   --  Seed (any 32-bit value) and time per player in ms (1 .. 99 min).
+   procedure New_Game (Seed : Integer_32; Base_Ms : Integer_32)
+     with Export, Convention => C, External_Name => "ce_new_game";
+
+   --  Piece code at a 0x88 square of the view position: 0 empty,
+   --  1 .. 6 white PNBRQK, 7 .. 12 black pnbrqk; -1 off the board.
+   function Piece_At (Sq : Integer_32) return Integer_32
      with Export, Convention => C, External_Name => "ce_piece_at";
 
-   --  0 white, 1 black.
-   function Side_To_Move return Interfaces.Integer_32
+   function Side_To_Move return Integer_32   --  0 white, 1 black (view)
      with Export, Convention => C, External_Name => "ce_side_to_move";
 
-   --  FEN of the current position as bytes at Fen_Ptr, Fen_Len long.
-   --  Fen_Len refreshes the buffer; call it before reading Fen_Ptr.
-   function Fen_Len return Interfaces.Integer_32
+   function In_Check return Integer_32       --  1 if the side to move (view) is in check
+     with Export, Convention => C, External_Name => "ce_in_check";
+
+   function King_Square (Side : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_king_square";
+
+   --  FEN of the view position as bytes at Text_Ptr; returns the length.
+   function Fen_Len return Integer_32
      with Export, Convention => C, External_Name => "ce_fen_len";
 
-   function Fen_Ptr return System.Address
-     with Export, Convention => C, External_Name => "ce_fen_ptr";
+   --  SAN of ply N (1-based) as bytes at Text_Ptr; returns the length.
+   function SAN (N : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_san";
 
-   function Hash_Hi return Interfaces.Unsigned_32
+   function Text_Ptr return System.Address
+     with Export, Convention => C, External_Name => "ce_text_ptr";
+
+   function Hash_Hi return Unsigned_32       --  Zobrist key of the view
      with Export, Convention => C, External_Name => "ce_hash_hi";
 
-   function Hash_Lo return Interfaces.Unsigned_32
+   function Hash_Lo return Unsigned_32
      with Export, Convention => C, External_Name => "ce_hash_lo";
 
-   --  Version_Major * 100 + Version_Minor.
-   function Version return Interfaces.Integer_32
+   function Version return Integer_32        --  Major * 100 + Minor
      with Export, Convention => C, External_Name => "ce_version";
 
+   procedure Set_Auto (Side : Integer_32; On : Integer_32)
+     with Export, Convention => C, External_Name => "ce_set_auto";
+
+   function Toggle_Run return Integer_32     --  returns 1 if now running
+     with Export, Convention => C, External_Name => "ce_toggle_run";
+
+   function Running return Integer_32
+     with Export, Convention => C, External_Name => "ce_running";
+
+   --  Elapsed ms; returns 1 if a move was made or the game ended.
+   function Tick (Ms : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_tick";
+
+   --  Human click on a 0x88 square; returns 1 if something changed.
+   function Click (Sq : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_click";
+
+   function Selected return Integer_32       --  selected square or -1
+     with Export, Convention => C, External_Name => "ce_selected";
+
+   function Is_Target (Sq : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_is_target";
+
+   function Clock (Side : Integer_32) return Integer_32   --  ms left
+     with Export, Convention => C, External_Name => "ce_clock";
+
+   --  0 ongoing, 1 white mates, 2 black mates, 3 stalemate,
+   --  4 white lost on time, 5 black lost on time, 6 ply limit.
+   function Status return Integer_32
+     with Export, Convention => C, External_Name => "ce_status";
+
+   function Plies return Integer_32
+     with Export, Convention => C, External_Name => "ce_plies";
+
+   function View_Ply return Integer_32
+     with Export, Convention => C, External_Name => "ce_view_ply";
+
+   --  0 start, 1 back, 2 forward, 3 end.
+   procedure Navigate (Cmd : Integer_32)
+     with Export, Convention => C, External_Name => "ce_nav";
+
+   --  From / to square of the last move in the view, or -1.
+   function Last_From return Integer_32
+     with Export, Convention => C, External_Name => "ce_last_from";
+
+   function Last_To return Integer_32
+     with Export, Convention => C, External_Name => "ce_last_to";
+
+   function Legal_Count return Integer_32    --  legal moves in the latest position
+     with Export, Convention => C, External_Name => "ce_legal_count";
+
+   function Seed return Integer_32
+     with Export, Convention => C, External_Name => "ce_seed";
+
    --  Ada-side view for native tests.
-   function Current return Chess.Board.Position;
+   function State return Chess.Game.Game_State;
 
 end Chess.API;

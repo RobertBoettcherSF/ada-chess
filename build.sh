@@ -35,13 +35,19 @@ mkdir -p obj/wasm docs
 cd obj/wasm
 FLAGS="-c --target=wasm32 -O2 -gnat2022 -gnatwa -gnatwe -gnatw.X -gnatp --RTS=$RTS"
 for F in ../../src/chess.ads ../../src/chess-types.ads \
-         ../../src/chess-board.adb ../../src/chess-api.adb; do
+         ../../src/chess-zobrist.adb ../../src/chess-random.adb \
+         ../../src/chess-board.adb ../../src/chess-movegen.adb \
+         ../../src/chess-notation.adb ../../src/chess-game.adb \
+         ../../src/chess-api.adb; do
   "$CC" $FLAGS -I../../src "$F"
 done
 # memcpy / memmove / memset / memcmp from the AdaWebPack runtime
 ar x "$RTS/adalib/libgnat.a" s-memcop.o s-memmov.o s-memset.o s-memcom.o
-EXPORTS="ce_init ce_piece_at ce_side_to_move ce_fen_len ce_fen_ptr \
-ce_hash_hi ce_hash_lo ce_version"
+EXPORTS="ce_init ce_new_game ce_piece_at ce_side_to_move ce_in_check \
+ce_king_square ce_fen_len ce_san ce_text_ptr ce_hash_hi ce_hash_lo ce_version \
+ce_set_auto ce_toggle_run ce_running ce_tick ce_click ce_selected ce_is_target \
+ce_clock ce_status ce_plies ce_view_ply ce_nav ce_last_from ce_last_to \
+ce_legal_count ce_seed"
 set --
 for E in $EXPORTS; do set -- "$@" "--export=$E"; done
 "$LD" --no-entry --allow-undefined --strip-all "$@" \

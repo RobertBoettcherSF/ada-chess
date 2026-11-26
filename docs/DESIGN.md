@@ -131,7 +131,7 @@ Layout mapped from the screenshot (desktop ≥ 900 px; on phone 390×844 and 320
 | Top right | Two digital clocks `White mm:ss` / `Black mm:ss`, side-to-move indicator, flag marker. |
 | Middle right | Move list: header `White – Black`, level (time control, e.g. `10 min`), date; moves in SAN with eval and depth per Auto move; click a move to view that position. |
 | Lower right | Engine panel for the side thinking: engine name + stamp, eval, best move `Nf3 (3 of 28)`, depth, nodes, time used. |
-| Bottom bar | `EXIT`, `NEW`, `BOARD` (flip), `SETTINGS`, Debug, Sound off, language flags, and the pink area: **Auto White ☑**, **Auto Black ☑** (both on by default). |
+| Bottom bar | `EXIT`, `NEW`, `BOARD` (flip), `SETTINGS`, Debug, Sound off, language flags, and the Auto area (plain Fritz grey; the pink in Robert's screenshot only blanked that area): **Auto White ☑**, **Auto Black ☑** (both on by default). |
 
 - EXIT: in-game confirm (not `window.confirm`), ends the game as a resignation/abort and writes the two reports. NEW: confirm if a game is running.
 - Promotion: in-game picker. Draw claims for a human side: a Claim draw button appears when threefold or 50-move applies. Auto sides claim automatically.
@@ -178,9 +178,9 @@ Public repo `ada-chess` (Robert, 2026-11-26), GitHub Pages from `main` `/docs`, 
 ## 11. Implementation items (each gets its own plan and Go)
 
 1. **Skeleton and shell page** — repo, MIT LICENSE, README, `chess.gpr`, `build.sh`, `tests.gpr`, `Chess.Types` + `Chess.Board` (start position, FEN in/out), integer API to read squares; static Fritz-style layout with board drawn from Ada, empty panels, stamp + `version.txt`, Debug/F9 skeleton, flags, Sound off, reduced motion; Pages `/docs` live and curl-verified.
-2. **Move generation + perft** — `Chess.Movegen`, make/unmake, Zobrist; native `perft` runner and perft tests pass; human can click legal moves on the page (both Auto off for now).
-3. **Rules and arbiter** — check, mate, stalemate, repetition, 50/75-move, dead position, SAN; move list panel; nav buttons `|< < > >|` replay; promotion picker; Claim draw.
-4. **Clocks and settings** — `Chess.Clock`, two clocks with side indicator, flag fall rules, Settings dialog (1–99 min or no limit, optional increment, Auto toggles, seed + New seed), NEW / EXIT, localStorage.
+2. **Move generation and a playable shell** (revised by Robert, Go 2026-11-26; landed as v0.2) — Auto area turned plain grey; `Chess.Movegen` (pseudo-legal + legality, castling, en passant, promotion), make/unmake, Zobrist keys, native `perft` runner; `Chess.Game` in Ada: ▶/⏸ starts and pauses, Auto sides play a seeded random legal move every 0.5 s (placeholder until fitness + search), a human side moves by click piece → click target (legal targets highlighted, promotion to queen), clocks count down, flag fall loses, SAN move list (`1.d4 d5 2.c4 dxc4`, `+`, `#`), `|< < > >|` replay (view only, pauses), game stops at checkmate or stalemate.
+3. **Full draw rules and arbiter** — threefold repetition, 50/75-move, fivefold, dead position (insufficient material), flag fall against insufficient mating material = draw; Claim draw for a human side; promotion picker.
+4. **Settings** — Settings dialog (1–99 min or no limit, optional increment, Auto toggles, seed shown/editable + New seed), NEW / EXIT confirms, localStorage.
 5. **Fitness function v1** — `Chess.Fitness` with the §5.1 terms and default weights, per-side weights in Settings; eval shown in the status box.
 6. **Search** — iterative deepening alpha-beta, quiescence, mate-distance scoring, TT, move ordering, stepwise thinking; mate-in-N smoke; engine panel live (eval, best move `x (1 of n)`, depth, nodes, time).
 7. **Auto players and time management** — Auto White/Black on by default, engine vs engine full games under the clock, play/pause button, `Chess.Time_Manager` (criticality factor, shrinking cap, safety reserve), early stop on proven mate.
@@ -236,3 +236,11 @@ Not in item 1: move generation, rules, clocks running, Settings dialog, engine, 
 - No `ce_error_*` exports: the AdaWebPack runtime's last-chance handler already calls the host import `__gnat_put_exception (message, length, line)`; the page records it in the F9 `errors` list. With `-gnatp` the current core imports nothing.
 - The wasm loader takes a `?wasm=<url>` test parameter so the smoke can check `application/wasm` and `application/octet-stream`; the page itself uses the inlined bytes.
 - EXIT asks for an in-game confirm, then ends the session (board back to start, dimmed, status says press NEW); a browser tab cannot close itself.
+
+## 14. Item 2 as landed (v0.2, 2026-11-26)
+
+- Ada units: `Chess.Zobrist` (keys as pure splitmix64 functions, no tables to elaborate), `Chess.Random` (seeded splitmix64, state passed in), `Chess.Movegen`, `Chess.Notation` (SAN), `Chess.Game` (positions, history, clocks, run/pause, Auto, clicks, replay view), `Chess.API` (integer exports, see `src/chess-api.ads`).
+- JS forwards elapsed time (`ce_tick` every 50 ms), clicks (`ce_click`), buttons (`ce_toggle_run`, `ce_nav`, `ce_set_auto`, `ce_new_game`) and only draws.
+- Seed: random per NEW, or `?seed=N` in the URL; shown in the status box and written to the F9 report (`seeds.master`), whose `replay.actions` is the SAN list.
+- Until item 3, a game also stops at 1,024 plies (shown as "move limit reached").
+- Deviations: none in behaviour. The engine panel shows the last move with "(random)" instead of a rank like "(1 of 6)"; no rank exists until search (item 6).

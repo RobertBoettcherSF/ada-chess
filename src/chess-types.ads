@@ -48,6 +48,20 @@ package Chess.Types with Pure is
      with Post => Color_Of (Make_Piece'Result) = C
                   and then Kind_Of (Make_Piece'Result) = K;
 
+   function Opponent (C : Color) return Color is
+     (if C = White then Black else White);
+
+   --  A move. Promo is Empty unless the move promotes a pawn.
+   type Move_Kind is
+     (Quiet, Capture, Double_Push, En_Passant, Castle_King, Castle_Queen);
+
+   type Move is record
+      From  : Square;
+      To    : Square;
+      Kind  : Move_Kind;
+      Promo : Piece;
+   end record;
+
    --  Scores in centipawns; mate scores live near the ends of this range.
    type Centipawns is range -32_000 .. 32_000;
 

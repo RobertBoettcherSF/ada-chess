@@ -1,6 +1,7 @@
 --  Board position, FEN in and out, and a stand-in board hash.
 with Interfaces;
 with Chess.Types; use Chess.Types;
+with Chess.Zobrist;
 
 package Chess.Board is
 
@@ -27,10 +28,19 @@ package Chess.Board is
       Halfmove  : Halfmove_Count;
       Fullmove  : Fullmove_Count;
       Kings     : King_Squares;
+      Key       : Interfaces.Unsigned_64;  --  Zobrist key, kept by Make/Unmake
    end record;
 
+   function Mask_Of (C : Castling_Rights) return Chess.Zobrist.Castle_Mask is
+     ((if C.White_King_Side then 1 else 0) + (if C.White_Queen_Side then 2 else 0)
+      + (if C.Black_King_Side then 4 else 0) + (if C.Black_Queen_Side then 8 else 0));
+
+   --  Zobrist key computed from scratch.
+   function Full_Key (P : Position) return Interfaces.Unsigned_64;
+
    --  One king per side at Kings (C), no pawns on ranks 1 and 8,
-   --  off-board cells empty, en-passant target on rank 3 or 6.
+   --  off-board cells empty, en-passant target on rank 3 or 6,
+   --  Key equals Full_Key.
    function Is_Valid (P : Position) return Boolean;
 
    function Start_Position return Position
@@ -59,7 +69,7 @@ package Chess.Board is
    function Get_FEN (P : Position) return FEN_Text
      with Pre => Is_Valid (P);
 
-   --  FNV-1a 64-bit of Get_FEN. Stand-in until Zobrist keys (item 2).
+   --  The Zobrist key.
    function Board_Hash (P : Position) return Interfaces.Unsigned_64
      with Pre => Is_Valid (P);
 
