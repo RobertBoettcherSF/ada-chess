@@ -16,3 +16,5 @@ Ticked for items 1–2 (`Chess`, `Chess.Types`, `Chess.Zobrist`, `Chess.Random`,
 - [x] English identifiers
 
 Checked again for v0.3 (`Chess.Rules`, `Chess.Fitness`, new `Chess.Game`): same subset; the only heap use is the native-only `tests/selfplay.adb` runner, outside `src/`.
+
+v0.5: `Chess.Search` gained a transposition table inside the search state (no globals; cleared with a loop, not an aggregate, to avoid a large stack temporary in wasm). The Web Worker is page-side JS; it runs the same module and calls only exported integer functions.

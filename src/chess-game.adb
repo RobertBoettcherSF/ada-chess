@@ -76,6 +76,7 @@ package body Chess.Game is
       G.Promo_To := -1;
       G.Search.Active := False;
       G.Search.Done := False;
+      G.Search.Best_Depth := 0;
       Generate_Legal (G.Current, G.Legal);
    end New_Game;
 
@@ -125,7 +126,7 @@ package body Chess.Game is
    -- Think_Budget --
    ------------------
 
-   function Think_Budget (G : Game_State) return Natural is
+   function Think_Target_Ms (G : Game_State) return Natural is
       C      : constant Natural := G.Clock (G.Current.Side);
       Avail  : constant Natural :=
         (if C > Reserve_Ms then (C - Reserve_Ms) / 10_000 * 10_000 else 0);
@@ -139,7 +140,17 @@ package body Chess.Game is
       elsif G.Current.Fullmove <= 4 then
          Target := Target / 2;          --  opening: shorter
       end if;
-      Target := Natural'Min (Target, Natural'Min (Avail / 8, Max_Target_Ms));
+      return Natural'Min (Target, Natural'Min (Avail / 8, Max_Target_Ms));
+   end Think_Target_Ms;
+
+   function Think_Budget (G : Game_State) return Natural is
+      Target : constant Natural := Think_Target_Ms (G);
+   begin
+      if G.Fixed_Nodes > 0 then
+         --  Fixed-nodes mode (seeded replays): the clock only matters
+         --  inside the reserve, where the search stops at depth 2.
+         return (if Target = 0 then 0 else G.Fixed_Nodes);
+      end if;
       return Target * Chess.Search.Nodes_Per_Ms;
    end Think_Budget;
 
@@ -333,7 +344,16 @@ package body Chess.Game is
          if not G.Search.Active then
             Start_Think (G);
          end if;
-         if not G.Search.Done then
+         if G.External and then not G.Search.Done then
+            --  The host's worker searches; its result arrives through
+            --  Chess.API. Emergency only: answer at depth 2 ourselves.
+            if G.Clock (Side) < Reserve_Ms / 2 then
+               Chess.Search.Start (G.Search, G.Current, G.Legal, G.W (Side), G.Plies, 0);
+               while not G.Search.Done loop
+                  Chess.Search.Step (G.Search, G.Keys, Natural'Last / 4);
+               end loop;
+            end if;
+         elsif not G.Search.Done then
             --  About 80 % of a tick's time worth of nodes (at most 50 ms
             --  worth, so a slow host cannot snowball into longer ticks).
             Chess.Search.Step (G.Search, G.Keys,

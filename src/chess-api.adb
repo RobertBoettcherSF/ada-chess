@@ -22,6 +22,8 @@ package body Chess.API is
 
    procedure Init is
    begin
+      G.External := False;
+      G.Fixed_Nodes := 0;
       Chess.Game.New_Game (G, 1, 10 * 60 * 1_000);
    end Init;
 
@@ -300,5 +302,134 @@ package body Chess.API is
    function Seed return Integer_32 is
      (Integer_32 (G.Seed and 16#7FFF_FFFF#));
 
+
+   procedure Set_External (On : Integer_32) is
+   begin
+      G.External := On /= 0;
+      G.Search.Active := False;
+   end Set_External;
+
+   procedure Set_Fixed_Nodes (N : Integer_32) is
+   begin
+      G.Fixed_Nodes := (if N > 0 then Natural (N) else 0);
+   end Set_Fixed_Nodes;
+
+   function Think_Pending return Integer_32 is
+     (if G.External and then G.Running and then Thinking and then not G.Search.Done
+      then 1 else 0);
+
+   function Think_Budget return Integer_32 is (Integer_32 (Chess.Game.Think_Budget (G)));
+
+   function Think_Target_Ms return Integer_32 is (Integer_32 (Chess.Game.Think_Target_Ms (G)));
+
+   function Encode (M : Move) return Integer_32 is
+     (Integer_32 (M.From) + 128 * Integer_32 (M.To)
+      + 16_384 * Integer_32 (Move_Kind'Pos (M.Kind))
+      + 131_072 * Integer_32 (Piece'Pos (M.Promo)));
+
+   function Decode (Code : Integer_32; M : out Move) return Boolean is
+      F : constant Integer_32 := Code mod 128;
+      T : constant Integer_32 := (Code / 128) mod 128;
+      K : constant Integer_32 := (Code / 16_384) mod 8;
+      P : constant Integer_32 := Code / 131_072;
+   begin
+      if Code < 0 or else K > Move_Kind'Pos (Move_Kind'Last)
+        or else P > Piece'Pos (Piece'Last)
+        or else not Is_On_Board (Square (F)) or else not Is_On_Board (Square (T))
+      then
+         return False;
+      end if;
+      M := (From => Square (F), To => Square (T),
+            Kind => Move_Kind'Val (K), Promo => Piece'Val (P));
+      return True;
+   end Decode;
+
+   function Move_Code (N : Integer_32) return Integer_32 is
+     (if N >= 1 and then N <= Integer_32 (G.Plies) then Encode (G.Moves (Positive (N))) else -1);
+
+   function Play_Code (Code : Integer_32) return Integer_32 is
+      M : Move;
+      I : Chess.Movegen.Move_Count;
+   begin
+      if not Decode (Code, M) or else G.Status /= Chess.Game.Ongoing
+        or else G.Plies = Chess.Game.Max_Plies
+      then
+         return 0;
+      end if;
+      I := Chess.Movegen.Find (G.Legal, M.From, M.To, M.Promo);
+      if I = 0 then
+         return 0;
+      end if;
+      Chess.Game.Play (G, I);
+      return 1;
+   end Play_Code;
+
+   function Search_Start (Budget, Node_Limit : Integer_32) return Integer_32 is
+   begin
+      if G.Legal.Count = 0 then
+         return 1;
+      end if;
+      Chess.Search.Start (G.Search, G.Current, G.Legal, G.W (G.Current.Side), G.Plies,
+                          Natural (Integer_32'Max (0, Budget)));
+      Chess.Search.Set_Limits (G.Search, Natural (Integer_32'Max (0, Budget)),
+                               Natural (Integer_32'Max (0, Node_Limit)), Natural'Last);
+      return (if G.Search.Done then 1 else 0);
+   end Search_Start;
+
+   function Search_Step (Slice : Integer_32) return Integer_32 is
+   begin
+      if G.Search.Active and then not G.Search.Done then
+         Chess.Search.Step (G.Search, G.Keys, Natural (Integer_32'Max (1, Slice)));
+      end if;
+      return (if G.Search.Done then 1 else 0);
+   end Search_Step;
+
+   procedure Search_Limits (Budget, Node_Limit : Integer_32) is
+   begin
+      Chess.Search.Set_Limits (G.Search, Natural (Integer_32'Max (0, Budget)),
+                               Natural (Integer_32'Max (0, Node_Limit)), Natural'Last);
+   end Search_Limits;
+
+   function Valid_Root (I : Integer_32) return Boolean is
+     (I >= 1 and then I <= Integer_32 (G.Search.Legal.Count));
+
+   function Result_Count return Integer_32 is (Integer_32 (G.Search.Legal.Count));
+   function Result_Score (I : Integer_32) return Integer_32 is
+     (if Valid_Root (I) then Integer_32 (G.Search.Best_Scores (Positive (I))) else 0);
+   function Result_Exact (I : Integer_32) return Integer_32 is
+     (if Valid_Root (I) and then G.Search.Best_Exact (Positive (I)) then 1 else 0);
+   function Result_Reply (I : Integer_32) return Integer_32 is
+     (if Valid_Root (I) and then G.Search.Best_Has_Reply (Positive (I))
+      then Encode (G.Search.Best_Replies (Positive (I))) else -1);
+   function Result_Depth return Integer_32 is (Integer_32 (G.Search.Best_Depth));
+   function Result_Nodes return Integer_32 is (Integer_32 (G.Search.Nodes));
+   function Result_TT_Hits return Integer_32 is (Integer_32 (G.Search.TT_Hits));
+
+   procedure Result_Set (I, Score, Exact, Reply : Integer_32) is
+      M : Move;
+   begin
+      if Think_Pending = 1 and then Valid_Root (I) then
+         G.Search.Best_Scores (Positive (I)) := Integer (Score);
+         G.Search.Best_Exact (Positive (I)) := Exact /= 0;
+         G.Search.Best_Has_Reply (Positive (I)) := Decode (Reply, M);
+         if G.Search.Best_Has_Reply (Positive (I)) then
+            G.Search.Best_Replies (Positive (I)) := M;
+         end if;
+      end if;
+   end Result_Set;
+
+   function Result_Finish (Count, Depth, Nodes : Integer_32) return Integer_32 is
+   begin
+      if Think_Pending = 0 or else Count /= Integer_32 (G.Search.Legal.Count)
+        or else Depth < 1
+        or else (for all I in 1 .. G.Search.Legal.Count => not G.Search.Best_Exact (I))
+      then
+         return 0;
+      end if;
+      G.Search.Best_Depth := Natural (Depth);
+      G.Search.Nodes := Natural (Integer_32'Max (0, Nodes));
+      G.Search.Done := True;
+      return 1;
+   end Result_Finish;
 
 end Chess.API;

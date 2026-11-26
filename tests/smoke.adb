@@ -14,6 +14,7 @@ with Chess.Random;
 with Chess.Zobrist;
 with Chess.Fitness;  use Chess.Fitness;
 with Chess.Rules;
+with Chess.Search;
 
 procedure Smoke is
 
@@ -328,6 +329,84 @@ begin
       Tick (G, 1_500, Changed);
       Check (G.Status = White_Flag_Fall and then G.Clock (White) = 0 and then Changed
              and then Result_Of (G.Status) = Black_Wins, "flag fall: White loses on time");
+   end;
+
+   --  Transposition table: same best score and an equally good best move
+   --  as the search without it, at a fixed depth.
+   declare
+      type Search_Access is access Chess.Search.Search_State;
+      type Keys_Access is access Chess.Search.Key_History;
+      S    : constant Search_Access := new Chess.Search.Search_State;
+      Keys : constant Keys_Access := new Chess.Search.Key_History;
+
+      procedure Fixed (FEN : String; Depth : Positive; TT : Boolean;
+                       Best : out Natural; Score : out Integer; Ties : out Natural) is
+         P  : Position;
+         St : FEN_Status;
+         L  : Move_List;
+         R  : Chess.Search.Ranked;
+         N  : Natural;
+      begin
+         Set_FEN (FEN, P, St);
+         Generate_Legal (P, L);
+         Keys (0) := P.Key;
+         Chess.Search.Start (S.all, P, L, Default_Weights, 0, Natural'Last / 4,
+                             Use_TT => TT, Depth_Limit => Depth);
+         Chess.Search.Set_Limits (S.all, Natural'Last / 4, Natural'Last, Natural'Last);
+         while not S.Done loop
+            Chess.Search.Step (S.all, Keys.all, Natural'Last / 4);
+         end loop;
+         Chess.Search.Ranking (S.all, R, N);
+         Best := R (1);
+         Score := S.Best_Scores (R (1));
+         Ties := 1;
+         while Ties < N and then S.Best_Scores (R (Ties + 1)) = Score loop
+            Ties := Ties + 1;
+         end loop;
+      end Fixed;
+
+      type Case_Rec is record
+         FEN   : access constant String;
+         Depth : Positive;
+      end record;
+      F1 : aliased constant String := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+      F2 : aliased constant String := "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+      F3 : aliased constant String := "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1";
+      F4 : aliased constant String := "r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7";
+      F5 : aliased constant String := "r1b1kb1r/ppp2ppp/5n2/1N6/8/4p3/PPP2PPP/R1B1K2R b KQkq - 0 8";
+      Cases : constant array (1 .. 5) of Case_Rec :=
+        [(F1'Access, 4), (F2'Access, 3), (F3'Access, 5), (F4'Access, 4), (F5'Access, 4)];
+      All_Same : Boolean := True;
+   begin
+      for C of Cases loop
+         declare
+            B1, B2, T1, T2 : Natural;
+            V1, V2 : Integer;
+            N1, H2 : Natural;
+         begin
+            Fixed (C.FEN.all, C.Depth, False, B1, V1, T1);
+            N1 := S.Nodes;
+            Fixed (C.FEN.all, C.Depth, True, B2, V2, T2);
+            H2 := S.TT_Hits;
+            Put_Line ("     TT depth" & C.Depth'Image & ": score" & V1'Image & " /" & V2'Image
+                      & ", nodes" & N1'Image & " ->" & S.Nodes'Image & ", hits" & H2'Image);
+            --  Same score; the TT's move is one of the no-TT best moves.
+            All_Same := All_Same and then V1 = V2;
+            Fixed (C.FEN.all, C.Depth, False, B1, V1, T1);
+            declare
+               R  : Chess.Search.Ranked;
+               N  : Natural;
+               Ok : Boolean := False;
+            begin
+               Chess.Search.Ranking (S.all, R, N);
+               for K in 1 .. T1 loop
+                  Ok := Ok or else R (K) = B2;
+               end loop;
+               All_Same := All_Same and then Ok;
+            end;
+         end;
+      end loop;
+      Check (All_Same, "TT: same best score and move as without TT (5 positions, fixed depth)");
    end;
 
    --  Chess.API

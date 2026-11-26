@@ -4,7 +4,7 @@ A chess engine in Plain Ada (SPARK-ready), compiled to WebAssembly, with a brows
 
 - Live: https://robertboettchersf.github.io/ada-chess/
 - Design: [docs/DESIGN.md](docs/DESIGN.md)
-- Status: **v0.4** — items 1–3 plus the core of the search (items 6–7): Auto players think with iterative-deepening alpha-beta + quiescence over the fitness, with a clock-aware budget and at least 0.5 s per move; human moves by click with a promotion picker; clocks; SAN move list with result; replay; all draw rules; one compact report file per side on ⏸ and at game end. Settings, a transposition table and weight evolution arrive in later items.
+- Status: **v0.5** — items 1–3 plus the core of the search (items 6–7): Auto players search in a Web Worker (iterative-deepening alpha-beta + quiescence + transposition table over the fitness) with think time from their own clock and a 'White/Black thinking…' overlay; `?nodes=N` gives a fixed node budget for exact seeded replays; human moves by click with a promotion picker; clocks; SAN move list with result; replay; all draw rules; one compact report file per side on ⏸ and at game end. Settings and weight evolution arrive in later items.
 
 The layout is inspired by Fritz 5 (ChessBase). No ChessBase artwork, fonts or other assets are used; pieces are Unicode glyphs.
 
@@ -14,7 +14,8 @@ Native smoke and perft (GNAT 12.3 or 14 and gprbuild on the PATH; contracts on, 
 
 ```
 ./test.sh
-node tools/selfplay_wasm.js 20 1 10   # after ./build.sh: 20 Auto-vs-Auto games with the page's wasm (seeds 1..20, 10 min)
+node tools/selfplay_wasm.js 20 1 10 20000   # after ./build.sh: 20 Auto-vs-Auto games with the page's wasm,
+                                            # fixed 20,000 nodes per move (= the page with ?seed=S&nodes=20000)
 ```
 
 WebAssembly page (needs AdaWebPack 24 at `~/toolchains/adawebpack-24`, or set `ADAWEBPACK`; the script never downloads it):

@@ -52,7 +52,10 @@ ce_legal_count ce_seed ce_result ce_can_claim ce_claim ce_pending_promo ce_promo
 ce_term_count ce_weight ce_weights_hash_hi ce_weights_hash_lo ce_ply_think ce_ply_auto \
 ce_ply_legal ce_ply_score ce_ply_term ce_ply_cands ce_ply_cand_san ce_ply_cand_score \
 ce_ply_depth ce_ply_nodes ce_ply_cand_reply ce_think_active ce_think_depth ce_think_nodes \
-ce_think_best ce_think_score ce_think_reply"
+ce_think_best ce_think_score ce_think_reply \
+ce_set_external ce_set_fixed_nodes ce_think_pending ce_think_budget ce_think_target_ms \
+ce_move_code ce_play_code ce_search_start ce_search_step ce_search_limits ce_sr_count \
+ce_sr_score ce_sr_exact ce_sr_reply ce_sr_depth ce_sr_nodes ce_sr_tt_hits ce_sr_set ce_sr_finish"
 set --
 for E in $EXPORTS; do set -- "$@" "--export=$E"; done
 "$LD" --no-entry --allow-undefined --strip-all "$@" \

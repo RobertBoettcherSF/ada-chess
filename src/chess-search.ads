@@ -21,8 +21,8 @@ package Chess.Search is
    Max_History : constant := 12_000;
    type Key_History is array (0 .. Max_History) of Unsigned_64;
 
-   Max_Depth  : constant := 12;
-   Max_Ply    : constant := 40;           --  nominal + quiescence
+   Max_Depth  : constant := 32;
+   Max_Ply    : constant := 64;           --  nominal + quiescence
    Mate_Value : constant := 1_000_000;
    Infinity   : constant := 2_000_000;
    Max_Cands  : constant := 3;
@@ -39,6 +39,24 @@ package Chess.Search is
    type Path_Keys is array (0 .. Max_Ply) of Unsigned_64;
    type Killer_Pair is array (1 .. 2) of Move;
    type Killer_Table is array (0 .. Max_Ply) of Killer_Pair;
+
+   --  Transposition table: Zobrist key -> depth, bound, score, best move.
+   --  Cleared at every Start, so a think does not depend on earlier ones.
+   TT_Bits : constant := 16;
+   TT_Size : constant := 2 ** TT_Bits;
+   type Bound_Kind is (Empty_Slot, Exact_Bound, Lower_Bound, Upper_Bound);
+   type TT_Entry is record
+      Key   : Unsigned_64;
+      Depth : Integer range -1 .. Max_Depth;
+      Bound : Bound_Kind;
+      Score : Integer;
+      Best  : Move;
+   end record;
+   type TT_Table is array (0 .. TT_Size - 1) of TT_Entry;
+
+   --  Per-root-move node cap used when the search runs on the page's own
+   --  thread (keeps ticks short); a search in a worker has no cap.
+   Default_Root_Limit : constant := 60_000;
 
    type Search_State is record
       Active      : Boolean;
@@ -65,15 +83,28 @@ package Chess.Search is
       Iter_Start  : Natural;
       Path        : Path_Keys;
       Killers     : Killer_Table;      --  quiet moves that caused a cutoff, per ply
+      Node_Limit  : Natural;           --  hard stop (depth 3+): last completed depth is used
+      Root_Limit  : Natural;           --  per root move, depth 3+
+      Use_TT      : Boolean;
+      Depth_Limit : Positive;
+      TT_Hits     : Natural;
+      TT          : TT_Table;
    end record;
 
    --  Prepares a search of P (the side to move's legal moves in Legal)
    --  with a node budget; history keys before the root are Keys (0 ..
    --  Plies). Finds a mate in one at once (Done, depth 1).
+   --  Node_Limit is set to twice the budget and Root_Limit to the default;
+   --  change them with Set_Limits.
    procedure Start
      (S : in out Search_State; P : Position; Legal : Move_List;
-      W : Weight_Array; Plies : Natural; Budget : Natural)
+      W : Weight_Array; Plies : Natural; Budget : Natural;
+      Use_TT : Boolean := True; Depth_Limit : Positive := Max_Depth)
      with Pre => Legal.Count > 0 and then Plies <= Max_History;
+
+   --  Budget: the next depth starts only if it is expected to fit.
+   procedure Set_Limits
+     (S : in out Search_State; Budget, Node_Limit, Root_Limit : Natural);
 
    --  Searches root moves until Slice nodes are used (whole root moves
    --  only) or the search is done.

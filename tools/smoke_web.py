@@ -29,8 +29,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "test-shots")
 WASM = os.path.join(ROOT, "obj", "wasm", "chess.wasm")
 VIEWPORTS = [tuple(map(int, v.split("x"))) for v in os.environ.get("VIEWPORTS", "1280x800").split()]
-SEED_LINE = ["d4", "Nf6", "e3", "d5", "f4", "c6"]     # seed 12345, same as tools/selfplay_wasm.js
-FULL_SEED, FULL_RESULT, FULL_PLIES = 11, "1-0", 49         # node tools/selfplay_wasm.js 1 <seed>
+SEED_LINE = ["d4", "Nf6", "Nf3", "d5", "Nc3", "Qd6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
+FULL_SEED, FULL_RESULT, FULL_PLIES = 7, "1-0", 91          # node tools/selfplay_wasm.js 1 7 10 20000
+FIXED = "&nodes=20000"
 REQUIRED = ["schema", "stamp", "seeds", "test_key", "expected", "replay",
             "state_hash", "events", "errors", "environment", "custom"]
 
@@ -77,7 +78,7 @@ def side_file_ok(path, side, version):
     c = rep.get("custom", {})
     return (all(k in rep for k in REQUIRED) and rep["stamp"] == version and c.get("side") == side
             and len(c.get("W", [])) == 14 and len(c.get("Wh", "")) == 16 and len(c.get("th", [])) >= 1
-            and all(len(r) in (4, 9) for r in c["th"])
+            and all(len(r) in (4, 9) for r in c["th"]) and c.get("tot_ms", -1) >= 0 and c.get("max_d", 0) >= 1
             and all(r[5] >= 1 and r[6] >= 1 for r in c["th"] if len(r) == 9)
             and any(">" in r[7] for r in c["th"] if len(r) == 9)), os.path.getsize(path)
 
@@ -89,13 +90,12 @@ def game_checks(page, checks, name, w, h, downloads, version):
     sans = page.evaluate("adaChess.sans()")
     checks["seeded SAN line"] = sans[:6] == SEED_LINE
     body = page.inner_text("#moveBody")
-    checks["move list 1.d4 Nf6 2.e3"] = body.replace("\n", " ").startswith("1.d4 Nf6 2.e3")
-    page.wait_for_function("document.querySelector('#engInfo').textContent.includes('thinking')", timeout=10000)
-    think = page.inner_text("#engInfo")
-    checks["engine panel live: (1 of n), score, depth, nodes, expects"] = (
-        " (1 of " in page.inner_text("#engBest") and page.inner_text("#engEval").startswith("score ")
-        and "depth " in think and " nodes" in think)
-    print("     think:", page.inner_text("#engBest"), "|", page.inner_text("#engEval"), "|", think)
+    checks["move list 1.d4 Nf6 2.Nf3"] = body.replace("\n", " ").startswith("1.d4 Nf6 2.Nf3")
+    checks["worker answers (fixed nodes = same moves as Node)"] = (
+        page.evaluate("adaChess.engineMode()") == "worker" and page.evaluate("adaChess.workerMoves()") >= 5)
+    page.wait_for_selector("#thinkOv.show", timeout=10000)
+    ov = page.inner_text("#thinkOv")
+    checks["overlay 'White/Black thinking…'"] = ov.startswith("White thinking") or ov.startswith("Black thinking")
     before = len(downloads)
     with page.expect_download():
         page.click("#navPlay")
@@ -126,23 +126,36 @@ def game_checks(page, checks, name, w, h, downloads, version):
     page.wait_for_function(f"adaChess.plies() >= {n + 2}", timeout=10000)
     checks["Play resumes from the latest move"] = page.evaluate("adaChess.viewPly() === adaChess.plies()")
     if (w, h) == (1280, 800):
-        page.wait_for_function("adaChess.plies() >= 14", timeout=10000)
+        page.wait_for_function("adaChess.plies() >= 14", timeout=20000)
         with page.expect_download():
             page.click("#navPlay")
         page.wait_for_timeout(500)
-        page.screenshot(path=os.path.join(SHOTS, f"{name}-{w}x{h}-midgame.png"))
+        # time mode (real clock budget): live engine panel and overlay with depth
+        page.goto(page.url.split("?")[0] + "?seed=12345")
+        page.wait_for_function("window.adaChess && adaChess.ready && adaChess.engineMode() === 'worker'", timeout=15000)
+        page.click("#navPlay")
+        page.wait_for_function("document.querySelector('#engInfo').textContent.includes('thinking')"
+                               " && document.querySelector('#thinkOv').textContent.includes('depth')", timeout=20000)
+        page.wait_for_timeout(3000)
+        think = page.inner_text("#engInfo")
+        checks["time mode: live panel (1 of n), score, depth, nodes, expects + overlay depth"] = (
+            " (1 of " in page.inner_text("#engBest") and page.inner_text("#engEval").startswith("score ")
+            and "depth " in think and " nodes" in think and "depth" in page.inner_text("#thinkOv"))
+        print("     think:", page.inner_text("#thinkOv"), "|", page.inner_text("#engBest"), "|", page.inner_text("#engEval"), "|", think)
+        page.screenshot(path=os.path.join(SHOTS, f"{name}-{w}x{h}-thinking.png"))
+        page.click("#navPlay")
         # human plays White by clicks
         page.click("#btnNew")
         page.uncheck("#autoW")
         page.click('[data-sq="e2"]')
         tgt = page.locator('[data-sq="e4"].tgt').count() == 1
         page.click('[data-sq="e4"]')
-        page.wait_for_function("adaChess.plies() >= 2", timeout=5000)
+        page.wait_for_function("adaChess.plies() >= 2", timeout=30000)
         checks["human move e2-e4 by clicks, Black replies"] = tgt and page.evaluate("adaChess.sans()[0]") == "e4"
         page.check("#autoW")
         page.click("#btnNew")
-        # full Auto game to a result
-        page.goto(page.url.split("?")[0] + f"?seed={FULL_SEED}")
+        # full Auto game to a result (fixed nodes, so the game is known)
+        page.goto(page.url.split("?")[0] + f"?seed={FULL_SEED}{FIXED}")
         page.wait_for_function("window.adaChess && window.adaChess.ready", timeout=15000)
         before = len(downloads)
         page.click("#navPlay")
@@ -181,7 +194,7 @@ def main():
                 errs = []
                 page.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
                 page.on("pageerror", lambda e: errs.append(str(e)))
-                page.goto(base + "?seed=12345")
+                page.goto(base + "?seed=12345" + FIXED)
                 page.wait_for_function("window.adaChess && window.adaChess.ready", timeout=15000)
                 page.wait_for_function("window.adaChess.versionCheck !== 'pending'", timeout=15000)
                 checks["stamp = version.txt"] = (

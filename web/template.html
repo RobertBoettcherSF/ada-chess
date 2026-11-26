@@ -18,7 +18,11 @@ button { font: inherit; }
 #app { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; gap: 10px;
   max-width: 1060px; margin: 8px auto; padding: 10px; }
 #left { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-#boardwrap { padding: 4px; }
+#boardwrap { padding: 4px; position: relative; }
+#thinkOv { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  background: rgba(0, 0, 0, .72); color: #fff; font-weight: bold; padding: 5px 14px; border: 1px solid #fff;
+  border-radius: 3px; white-space: nowrap; display: none; }
+#thinkOv.show { display: block; }
 #board { display: grid; grid-template-columns: repeat(8, var(--sq)); grid-template-rows: repeat(8, var(--sq));
   position: relative; transition: opacity .15s; border: 1px solid #000; }
 #board.fading { opacity: .25; }
@@ -108,7 +112,7 @@ button { font: inherit; }
 <div id="banner" role="status"><span data-t="newer"></span> <a id="reload" href="#" data-t="reload"></a></div>
 <div id="app" class="raised">
   <div id="left">
-    <div id="boardwrap" class="sunken"><div id="board" role="grid" aria-label="Chessboard"></div></div>
+    <div id="boardwrap" class="sunken"><div id="board" role="grid" aria-label="Chessboard"></div><div id="thinkOv" role="status" aria-live="polite"></div></div>
     <div id="nav" class="raised">
       <button id="navStart" data-title="navStart">|&#9664;</button>
       <button id="navBack" data-title="navBack">&#9664;</button>
@@ -129,7 +133,7 @@ button { font: inherit; }
       <div class="body" id="moveBody"></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.4</div>
+      <div class="box raised name" id="engName">ada-chess 0.5</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
       <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
@@ -272,32 +276,36 @@ Object.assign(T["en-GB"], { enginePending: "Fitness v1: best 1-ply move every 0.
   res6: "Draw by threefold repetition (claimed)", res7: "Draw by the 50-move rule (claimed)", res8: "Draw by fivefold repetition",
   res9: "Draw by the 75-move rule", res10: "Draw: dead position (insufficient material)", res11: "Draw: flag fell but the opponent cannot mate",
   res12: "Safety move limit reached", claim: "Claim draw", promoTitle: "Promote to", of: "of", human: "human move", fitness: "fitness",
-  enginePending: "Search: iterative deepening alpha-beta over the fitness, at least 0.5 s per move.", score: "score", depth: "depth",
-  nodes: "nodes", expects: "expects", thinking: "thinking\u2026" });
+  enginePending: "Search in a worker: iterative deepening alpha-beta + TT over the fitness, think time from the clock.", score: "score", depth: "depth",
+  nodes: "nodes", expects: "expects", thinking: "thinking\u2026",
+  whiteThinking: "White thinking\u2026", blackThinking: "Black thinking\u2026" });
 Object.assign(T.de, { enginePending: "Fitness v1: bester Zug (1 Halbzug) alle 0,5 s, Matt in eins immer.",
   res1: "Wei\u00df setzt matt", res2: "Schwarz setzt matt", res3: "Patt", res4: "Wei\u00df hat die Zeit \u00fcberschritten",
   res5: "Schwarz hat die Zeit \u00fcberschritten", res6: "Remis durch dreifache Wiederholung (beansprucht)", res7: "Remis durch die 50-Z\u00fcge-Regel (beansprucht)",
   res8: "Remis durch f\u00fcnffache Wiederholung", res9: "Remis durch die 75-Z\u00fcge-Regel", res10: "Remis: tote Stellung (ungen\u00fcgendes Material)",
   res11: "Remis: Zeit abgelaufen, aber der Gegner kann nicht matt setzen", res12: "Sicherheits-Zuggrenze erreicht",
   claim: "Remis beanspruchen", promoTitle: "Umwandeln in", of: "von", human: "menschlicher Zug", fitness: "Fitness",
-  enginePending: "Suche: iterative Vertiefung (Alpha-Beta) \u00fcber die Fitness, mindestens 0,5 s pro Zug.", score: "Wert", depth: "Tiefe",
-  nodes: "Knoten", expects: "erwartet", thinking: "rechnet\u2026" });
+  enginePending: "Suche im Worker: iterative Vertiefung (Alpha-Beta + TT) \u00fcber die Fitness, Bedenkzeit nach Uhr.", score: "Wert", depth: "Tiefe",
+  nodes: "Knoten", expects: "erwartet", thinking: "rechnet\u2026",
+  whiteThinking: "Wei\u00df denkt\u2026", blackThinking: "Schwarz denkt\u2026" });
 Object.assign(T.es, { enginePending: "Aptitud v1: mejor jugada a 1 ply cada 0,5 s, mate en una siempre.",
   res1: "Mate de las blancas", res2: "Mate de las negras", res3: "Ahogado", res4: "Las blancas pierden por tiempo",
   res5: "Las negras pierden por tiempo", res6: "Tablas por triple repetici\u00f3n (reclamadas)", res7: "Tablas por la regla de 50 jugadas (reclamadas)",
   res8: "Tablas por qu\u00edntuple repetici\u00f3n", res9: "Tablas por la regla de 75 jugadas", res10: "Tablas: posici\u00f3n muerta (material insuficiente)",
   res11: "Tablas: se agot\u00f3 el tiempo pero el rival no puede dar mate", res12: "L\u00edmite de seguridad de jugadas",
   claim: "Reclamar tablas", promoTitle: "Coronar como", of: "de", human: "jugada humana", fitness: "aptitud",
-  enginePending: "B\u00fasqueda: profundizaci\u00f3n iterativa alfa-beta sobre la aptitud, al menos 0,5 s por jugada.", score: "valor", depth: "profundidad",
-  nodes: "nodos", expects: "espera", thinking: "pensando\u2026" });
+  enginePending: "B\u00fasqueda en un worker: profundizaci\u00f3n iterativa alfa-beta + TT sobre la aptitud, tiempo seg\u00fan el reloj.", score: "valor", depth: "profundidad",
+  nodes: "nodos", expects: "espera", thinking: "pensando\u2026",
+  whiteThinking: "Las blancas piensan\u2026", blackThinking: "Las negras piensan\u2026" });
 Object.assign(T.fr, { enginePending: "Fitness v1 : meilleur coup \u00e0 1 demi-coup toutes les 0,5 s, mat en un toujours.",
   res1: "Les blancs matent", res2: "Les noirs matent", res3: "Pat", res4: "Les blancs perdent au temps",
   res5: "Les noirs perdent au temps", res6: "Nulle par triple r\u00e9p\u00e9tition (r\u00e9clam\u00e9e)", res7: "Nulle par la r\u00e8gle des 50 coups (r\u00e9clam\u00e9e)",
   res8: "Nulle par quintuple r\u00e9p\u00e9tition", res9: "Nulle par la r\u00e8gle des 75 coups", res10: "Nulle : position morte (mat\u00e9riel insuffisant)",
   res11: "Nulle : drapeau tomb\u00e9 mais l\u2019adversaire ne peut pas mater", res12: "Limite de s\u00e9curit\u00e9 atteinte",
   claim: "R\u00e9clamer la nulle", promoTitle: "Promouvoir en", of: "sur", human: "coup humain", fitness: "fitness",
-  enginePending: "Recherche : approfondissement it\u00e9ratif alpha-b\u00eata sur la fitness, au moins 0,5 s par coup.", score: "valeur", depth: "profondeur",
-  nodes: "n\u0153uds", expects: "attend", thinking: "r\u00e9flexion\u2026" });
+  enginePending: "Recherche dans un worker : approfondissement it\u00e9ratif alpha-b\u00eata + TT sur la fitness, temps selon la pendule.", score: "valeur", depth: "profondeur",
+  nodes: "n\u0153uds", expects: "attend", thinking: "r\u00e9flexion\u2026",
+  whiteThinking: "Les blancs r\u00e9fl\u00e9chissent\u2026", blackThinking: "Les noirs r\u00e9fl\u00e9chissent\u2026" });
 
 // ---- State (the game itself lives in Ada) ----
 let ada = null;
@@ -306,6 +314,8 @@ let soundOn = store.get("sound", true);
 let ended = false;
 const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true) };
 const BASE_MS = 10 * 60 * 1000;
+// ?nodes=N: fixed node budget per move, so the same seed replays the same game.
+const FIXED_NODES = Math.max(0, Math.min(2e9, Number(new URLSearchParams(location.search).get("nodes")) || 0));
 const urlSeed = Number(new URLSearchParams(location.search).get("seed"));
 let seed = 0;
 function freshSeed() {
@@ -314,6 +324,7 @@ function freshSeed() {
 }
 
 // ---- Ada module (integer ABI, D-004) ----
+let wasmBytes = null;
 async function loadAda() {
   const url = new URLSearchParams(location.search).get("wasm");  // test hook: load from a served .wasm
   let bytes;
@@ -329,6 +340,7 @@ async function loadAda() {
       errors.push({ kind: "ada_last_chance", message: msg, file: msg.split(":")[0], line });
     },
   } };
+  wasmBytes = bytes;
   const { instance } = await WebAssembly.instantiate(bytes, imports);
   ada = instance.exports;
   event("wasm_loaded", { source: url ? "url" : "inline", bytes: bytes.byteLength });
@@ -347,6 +359,7 @@ function newGame() {
   ada.ce_new_game(seed, BASE_MS);
   ada.ce_set_auto(0, auto.white ? 1 : 0);
   ada.ce_set_auto(1, auto.black ? 1 : 0);
+  ada.ce_set_fixed_nodes(FIXED_NODES);
   event("new_game", { seed });
 }
 
@@ -462,15 +475,32 @@ function candText(p) {
 const fmtN = (x) => x.toLocaleString("en-GB");
 const moveNo = (p) => (p % 2 === 1 ? ((p + 1) / 2) + "." : (p / 2) + "...");
 // Engine panel: the think in progress, else the last move's search.
+// The think in progress: from the worker's progress messages, or from the
+// game's own search when there is no worker.
+function thinkNow() {
+  if (!ada.ce_think_active()) return null;
+  if (engineMode === "worker") return shown.plies === ada.ce_plies() && shown.progress ? shown.progress : { depth: 0 };
+  return { depth: ada.ce_think_depth(), nodes: ada.ce_think_nodes(), best: adaText(ada.ce_think_best()),
+    reply: adaText(ada.ce_think_reply()), score: ada.ce_think_score() };
+}
+function drawOverlay() {
+  const th = thinkNow();
+  const on = !!th && ada.ce_running() === 1 && ada.ce_view_ply() === ada.ce_plies() && !ended;
+  const ov = $("thinkOv");
+  ov.classList.toggle("show", on);
+  if (on) ov.textContent = tr(ada.ce_side_to_move() === 0 ? "whiteThinking" : "blackThinking")
+    + (th.depth > 0 ? " " + tr("depth") + " " + th.depth : "");
+}
 function drawEngine() {
+  drawOverlay();
   const n = ada.ce_plies();
   let best = "\u2014", ev = "\u2014", info = "", cands = "";
-  if (ada.ce_think_active() && ada.ce_think_depth() > 0) {
-    const san = adaText(ada.ce_think_best()), rep = adaText(ada.ce_think_reply());
-    best = moveNo(n + 1) + san + " (1 " + tr("of") + " " + ada.ce_legal_count() + ")";
-    ev = tr("score") + " " + ada.ce_think_score();
-    info = tr("depth") + " " + ada.ce_think_depth() + " \u00b7 " + fmtN(ada.ce_think_nodes()) + " " + tr("nodes")
-      + (rep ? " \u00b7 " + tr("expects") + " " + moveNo(n + 2) + rep : "") + " \u00b7 " + (ada.ce_running() ? tr("thinking") : tr("paused"));
+  const th = thinkNow();
+  if (th && th.depth > 0) {
+    best = moveNo(n + 1) + th.best + " (1 " + tr("of") + " " + ada.ce_legal_count() + ")";
+    ev = tr("score") + " " + th.score;
+    info = tr("depth") + " " + th.depth + " \u00b7 " + fmtN(th.nodes) + " " + tr("nodes")
+      + (th.reply ? " \u00b7 " + tr("expects") + " " + moveNo(n + 2) + th.reply : "") + " \u00b7 " + (ada.ce_running() ? tr("thinking") : tr("paused"));
   } else if (n > 0 && ada.ce_ply_auto(n)) {
     const rep = adaText(ada.ce_ply_cand_reply(n, 1));
     best = moveNo(n) + adaSan(n) + " (1 " + tr("of") + " " + ada.ce_ply_legal(n) + ")";
@@ -542,6 +572,84 @@ function afterChange() {
   }
   drawGame();
 }
+// ---- Search worker: a second instance of the same Ada module ----
+// The worker replays the game, searches with a clock-based deadline (or a
+// fixed node budget) and returns the root results; the game picks the move.
+let engineMode = "page", worker = null, job = null, jobId = 0, workerMoves = 0;
+const shown = { plies: -1, progress: null };   // last worker progress for the position on the board
+const WORKER_SRC = `"use strict";
+let a = null, cur = null;
+const td = new TextDecoder();
+const text = (n) => td.decode(new Uint8Array(a.memory.buffer, a.ce_text_ptr(), n));
+const yieldNow = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
+const clamp = (x) => Math.max(0, Math.min(2e9, Math.floor(x)));
+onmessage = async (e) => {
+  const m = e.data;
+  if (m.type === "init") {
+    const { instance } = await WebAssembly.instantiate(m.bytes, { env: { __gnat_put_exception(addr, len, line) {
+      postMessage({ type: "error", message: td.decode(new Uint8Array(a.memory.buffer, addr, len)), line }); } } });
+    a = instance.exports; a.ce_init(); postMessage({ type: "ready" });
+  } else if (m.type === "cancel") {
+    if (cur && cur.id === m.id) cur.cancelled = true;
+  } else if (m.type === "think") {
+    if (cur) cur.cancelled = true;
+    const j = cur = { id: m.id, cancelled: false };
+    a.ce_new_game(m.seed, m.base);
+    for (const c of m.moves) if (!a.ce_play_code(c)) { postMessage({ type: "error", id: m.id, message: "replay failed" }); return; }
+    const t0 = performance.now();
+    let done = a.ce_search_start(m.budget, m.limit);
+    while (!done) {
+      await yieldNow();
+      if (j.cancelled) return;
+      done = a.ce_search_step(m.slice);
+      const el = performance.now() - t0, nodes = a.ce_sr_nodes();
+      if (m.timed && !done) {
+        const nps = nodes / Math.max(el, 1);
+        a.ce_search_limits(clamp(nodes + Math.max(0, m.soft - el) * nps), clamp(nodes + Math.max(0, m.hard - el) * nps));
+      }
+      postMessage({ type: "progress", id: m.id, depth: a.ce_sr_depth(), nodes, best: text(a.ce_think_best()),
+        reply: text(a.ce_think_reply()), score: a.ce_think_score() });
+    }
+    const n = a.ce_sr_count(), scores = [], exact = [], replies = [];
+    for (let i = 1; i <= n; i++) { scores.push(a.ce_sr_score(i)); exact.push(a.ce_sr_exact(i)); replies.push(a.ce_sr_reply(i)); }
+    postMessage({ type: "result", id: m.id, n, scores, exact, replies, depth: a.ce_sr_depth(), nodes: a.ce_sr_nodes(),
+      hits: a.ce_sr_tt_hits(), ms: Math.round(performance.now() - t0) });
+  }
+};`;
+function startWorker() {
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], { type: "text/javascript" })));
+  } catch (e) { logLine("worker unavailable: " + e); return; }
+  worker.onerror = (e) => { errors.push({ kind: "worker", message: String(e.message || e) }); engineMode = "page"; ada.ce_set_external(0); job = null; };
+  worker.onmessage = (e) => {
+    const m = e.data;
+    if (m.type === "ready") { engineMode = "worker"; ada.ce_set_external(1); event("worker_ready"); }
+    else if (m.type === "error") { errors.push({ kind: "worker_ada", message: m.message, line: m.line || 0 }); }
+    else if (!job || m.id !== jobId) { /* stale */ }
+    else if (m.type === "progress") { job.progress = m; shown.plies = ada.ce_plies(); shown.progress = m; drawEngine(); }
+    else if (m.type === "result") {
+      job = null;
+      if (!ada.ce_think_pending()) return;
+      for (let i = 0; i < m.n; i++) ada.ce_sr_set(i + 1, m.scores[i], m.exact[i], m.replies[i]);
+      if (ada.ce_sr_finish(m.n, m.depth, m.nodes)) { workerMoves++; event("worker_result", { depth: m.depth, nodes: m.nodes, ms: m.ms, hits: m.hits }); }
+      else logLine("worker result rejected");
+    }
+  };
+  worker.postMessage({ type: "init", bytes: wasmBytes.slice(0) });
+}
+function driveWorker() {
+  if (engineMode !== "worker") return;
+  const pending = ada.ce_think_pending() === 1;
+  if (job && !pending) { worker.postMessage({ type: "cancel", id: jobId }); job = null; return; }
+  if (!pending || job) return;
+  const moves = [];
+  for (let p = 1; p <= ada.ce_plies(); p++) moves.push(ada.ce_move_code(p));
+  const budget = ada.ce_think_budget(), target = ada.ce_think_target_ms();
+  const timed = FIXED_NODES === 0 && budget > 0;
+  job = { id: ++jobId, progress: null };
+  worker.postMessage({ type: "think", id: jobId, seed, base: BASE_MS, moves, budget,
+    limit: Math.min(2e9, 2 * budget), timed, soft: target, hard: 2 * target, slice: 20000 });
+}
 setInterval(() => {
   if (!ada) return;
   const now = performance.now(), dt = Math.round(now - lastTick);
@@ -549,6 +657,7 @@ setInterval(() => {
   const wasRunning = ada.ce_running();
   if (ada.ce_tick(dt) || wasRunning !== ada.ce_running()) afterChange();
   else drawClocks();
+  driveWorker();
 }, 50);
 
 // ---- Controls (forwarded to Ada) ----
@@ -635,6 +744,8 @@ function sideFile(side, reason) {
     environment: { ua: navigator.userAgent, lang },
     custom: { side: side ? "b" : "w", res: RES_SCORE[ada.ce_result()], why: STATUS_NAMES[st], auto: side ? auto.black : auto.white,
       left: ada.ce_clock(side), W: weights(side), Wh: weightsHash(side), terms: TERM_KEYS,
+      tot_ms: th.reduce((t, r) => t + r[1], 0), max_d: th.reduce((d, r) => Math.max(d, r.length > 5 ? r[5] : 0), 0),
+      mode: engineMode === "worker" ? (FIXED_NODES ? "worker-nodes-" + FIXED_NODES : "worker-time") : (FIXED_NODES ? "page-nodes-" + FIXED_NODES : "page"),
       th_fmt: "ply,think_ms,n_legal,san[,score,depth,nodes,top3 'san>reply score|..',terms]", th },
   };
 }
@@ -662,8 +773,8 @@ function buildReport(expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.4", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.4" },
+    engine: { name: "ada-chess", version: "0.5", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.5" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },
@@ -688,7 +799,8 @@ function buildReport(expected) {
       audio: { unlocked: !!audio, sound_on: soundOn, context: audio ? audio.state : "none" },
       location: location.href,
     },
-    custom: { auto_player: "iterative-deepening alpha-beta + quiescence over fitness v1, node budget from the clock, >= 500 ms per move, mate in one always, ties by seeded RNG",
+    custom: { auto_player: "iterative-deepening alpha-beta + quiescence + TT over fitness v1 in a Web Worker, deadline from the clock (or ?nodes=N fixed), >= 500 ms per move, mate in one always, ties by seeded RNG",
+      engine_mode: engineMode, fixed_nodes: FIXED_NODES,
       think: { active: ada.ce_think_active() === 1, depth: ada.ce_think_depth(), nodes: ada.ce_think_nodes() },
       result: RES_SCORE[ada.ce_result()], can_claim: ada.ce_can_claim() === 1,
       weights: { terms: TERM_KEYS, white: weights(0), black: weights(1), white_hash: weightsHash(0), black_hash: weightsHash(1) },
@@ -751,6 +863,7 @@ window.adaChess = {
   plies: () => ada.ce_plies(), viewPly: () => ada.ce_view_ply(), running: () => ada.ce_running(),
   status: () => ada.ce_status(), sans: () => sanList(), seed: () => seed, clock: (s) => ada.ce_clock(s),
   result: () => ada.ce_result(), sideFile: (s) => sideFile(s, "smoke"), lastSideFiles: null,
+  engineMode: () => engineMode, workerMoves: () => workerMoves,
 };
 (async () => {
   try {
@@ -762,6 +875,7 @@ window.adaChess = {
     return;
   }
   newGame();
+  startWorker();
   drawAll();
   window.adaChess.ready = true;
   event("ready");

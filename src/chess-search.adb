@@ -1,8 +1,26 @@
 package body Chess.Search is
 
-   --  Nodes one root move may use at depth 3 and beyond before the
-   --  iteration is abandoned (keeps each host tick short).
-   Hard_Root : constant := 300 * Nodes_Per_Ms;
+   No_Move : constant Move := (From => 0, To => 0, Kind => Quiet, Promo => Empty);
+
+   function Slot (K : Unsigned_64) return Natural is
+     (Natural (K and Unsigned_64 (TT_Size - 1)));
+
+   --  Mate scores are stored relative to the node, not the root.
+   function To_TT (V : Integer; Ply : Natural) return Integer is
+     (if V >= Mate_Value - 1_000 then V + Ply
+      elsif V <= -(Mate_Value - 1_000) then V - Ply else V);
+
+   function From_TT (V : Integer; Ply : Natural) return Integer is
+     (if V >= Mate_Value - 1_000 then V - Ply
+      elsif V <= -(Mate_Value - 1_000) then V + Ply else V);
+
+   procedure Set_Limits
+     (S : in out Search_State; Budget, Node_Limit, Root_Limit : Natural) is
+   begin
+      S.Budget := Budget;
+      S.Node_Limit := Node_Limit;
+      S.Root_Limit := Root_Limit;
+   end Set_Limits;
 
    type Last_Move is record
       Kind      : Piece_Kind;
@@ -39,7 +57,8 @@ package body Chess.Search is
 
    procedure Start
      (S : in out Search_State; P : Position; Legal : Move_List;
-      W : Weight_Array; Plies : Natural; Budget : Natural)
+      W : Weight_Array; Plies : Natural; Budget : Natural;
+      Use_TT : Boolean := True; Depth_Limit : Positive := Max_Depth)
    is
       Keys : array (1 .. Max_Moves) of Integer := [others => 0];
       U    : Undo_Info;
@@ -57,6 +76,16 @@ package body Chess.Search is
       S.Mate_In_One := 0;
       S.Nodes := 0;
       S.Budget := Budget;
+      S.Node_Limit := (if Budget > Natural'Last / 2 then Natural'Last else 2 * Budget);
+      S.Root_Limit := Default_Root_Limit;
+      S.Use_TT := Use_TT;
+      S.Depth_Limit := Depth_Limit;
+      S.TT_Hits := 0;
+      if Use_TT then
+         for I in S.TT'Range loop     --  a loop: no 1.5 MB temporary on the stack
+            S.TT (I).Bound := Empty_Slot;
+         end loop;
+      end if;
       S.Iter_Start := 0;
       S.Exact := [others => False];
       S.Has_Reply := [others => False];
@@ -64,7 +93,9 @@ package body Chess.Search is
       S.Best_Has_Reply := [others => False];
       S.Scores := [others => 0];
       S.Best_Scores := [others => 0];
-      S.Killers := [others => [others => (From => 0, To => 0, Kind => Quiet, Promo => Empty)]];
+      for K in S.Killers'Range loop
+         S.Killers (K) := [others => No_Move];
+      end loop;
       --  Root order: captures and promotions first (MVV-LVA).
       for I in 1 .. Legal.Count loop
          Keys (I) := Order_Key (P, Legal.Items (I));
@@ -187,14 +218,16 @@ package body Chess.Search is
 
          Last_MB : Integer;
          Keys_O  : array (1 .. Max_Moves) of Integer;
+         TT_Move : Move := No_Move;
+         Has_TT_Move : Boolean := False;
          Done_M  : array (1 .. Max_Moves) of Boolean := [others => False];
          U       : Undo_Info;
       begin
-         Best := (From => 0, To => 0, Kind => Quiet, Promo => Empty);
+         Best := No_Move;
          Has_Best := False;
          S.Nodes := S.Nodes + 1;
          Move_Nodes := Move_Nodes + 1;
-         if S.Depth > 2 and then (Move_Nodes > Hard_Root or else S.Nodes > 2 * S.Budget) then
+         if S.Depth > 2 and then (Move_Nodes > S.Root_Limit or else S.Nodes > S.Node_Limit) then
             Aborted := True;
             return 0;
          end if;
@@ -207,6 +240,32 @@ package body Chess.Search is
          Reps := Repetitions (P, Ply);
          if Reps >= 2 or else P.Halfmove >= 100 then
             return Leaf (3);    --  a repetition counts as a draw in search
+         end if;
+         --  Transposition table (main search only).
+         if S.Use_TT and then not Q_Search then
+            declare
+               E : TT_Entry renames S.TT (Slot (P.Key));
+            begin
+               if E.Bound /= Empty_Slot and then E.Key = P.Key then
+                  TT_Move := E.Best;
+                  Has_TT_Move := E.Best /= No_Move;
+                  if E.Depth >= Depth then
+                     declare
+                        V : constant Integer := From_TT (E.Score, Ply);
+                     begin
+                        if E.Bound = Exact_Bound
+                          or else (E.Bound = Lower_Bound and then V >= Beta)
+                          or else (E.Bound = Upper_Bound and then V <= Alpha)
+                        then
+                           S.TT_Hits := S.TT_Hits + 1;
+                           Best := E.Best;
+                           Has_Best := Has_TT_Move;
+                           return V;
+                        end if;
+                     end;
+                  end if;
+               end if;
+            end;
          end if;
          Last_MB :=
            (if Last.Kind = Pawn and then Last.Capture then S.W (Pawn_Capture) / 100 else 0)
@@ -225,7 +284,9 @@ package body Chess.Search is
          end if;
          for J in 1 .. L.Count loop
             Keys_O (J) := Order_Key (P, L.Items (J));
-            if Keys_O (J) = 0 then
+            if Has_TT_Move and then L.Items (J) = TT_Move then
+               Keys_O (J) := 30_000;
+            elsif Keys_O (J) = 0 then
                if L.Items (J) = S.Killers (Ply) (1) then
                   Keys_O (J) := 5_000;
                elsif L.Items (J) = S.Killers (Ply) (2) then
@@ -279,6 +340,20 @@ package body Chess.Search is
                end;
             end;
          end loop;
+         if S.Use_TT and then not Q_Search and then Depth <= Max_Depth then
+            declare
+               E : TT_Entry renames S.TT (Slot (P.Key));
+            begin
+               if E.Bound = Empty_Slot or else E.Key /= P.Key or else E.Depth <= Depth then
+                  E := (Key   => P.Key, Depth => Depth,
+                        Bound => (if Best_V <= Alpha_In then Upper_Bound
+                                  elsif Best_V >= Beta then Lower_Bound
+                                  else Exact_Bound),
+                        Score => To_TT (Best_V, Ply),
+                        Best  => (if Has_Best then Best else No_Move));
+               end if;
+            end;
+         end if;
          return Best_V;
       end Node;
 
@@ -311,7 +386,7 @@ package body Chess.Search is
                S.Order (J) := X;
             end;
          end loop;
-         if S.Depth >= Max_Depth or else S.Legal.Count = 1
+         if S.Depth >= S.Depth_Limit or else S.Legal.Count = 1
            or else Is_Mate_Score (Best)
            or else S.Nodes + 3 * Iter > S.Budget
          then

@@ -193,4 +193,67 @@ package Chess.API is
      with Export, Convention => C, External_Name => "ce_seed";
 
 
+   --  Worker protocol (v0.5). The page runs a second instance of this
+   --  module in a Web Worker: it replays the game (Move_Code / Play_Code),
+   --  searches (Search_*), and the page installs the root results into the
+   --  game here (Result_Set / Result_Finish); the game then picks and plays.
+   procedure Set_External (On : Integer_32)
+     with Export, Convention => C, External_Name => "ce_set_external";
+
+   procedure Set_Fixed_Nodes (N : Integer_32)
+     with Export, Convention => C, External_Name => "ce_set_fixed_nodes";
+
+   --  1 when the side to move waits for a worker result.
+   function Think_Pending return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_pending";
+
+   function Think_Budget return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_budget";
+
+   function Think_Target_Ms return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_target_ms";
+
+   --  Move of ply N as From + 128 * To + 16384 * Kind + 131072 * Promo.
+   function Move_Code (N : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_move_code";
+
+   --  Plays the legal move with that code; 1 if played.
+   function Play_Code (Code : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_play_code";
+
+   --  Starts a search of the current position (no per-root-move cap);
+   --  returns 1 if already done (mate in one).
+   function Search_Start (Budget, Node_Limit : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_search_start";
+
+   function Search_Step (Slice : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_search_step";
+
+   procedure Search_Limits (Budget, Node_Limit : Integer_32)
+     with Export, Convention => C, External_Name => "ce_search_limits";
+
+   --  Root results of the last completed depth (I = legal move index).
+   function Result_Count return Integer_32
+     with Export, Convention => C, External_Name => "ce_sr_count";
+   function Result_Score (I : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_sr_score";
+   function Result_Exact (I : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_sr_exact";
+   function Result_Reply (I : Integer_32) return Integer_32      --  move code or -1
+     with Export, Convention => C, External_Name => "ce_sr_reply";
+   function Result_Depth return Integer_32
+     with Export, Convention => C, External_Name => "ce_sr_depth";
+   function Result_Nodes return Integer_32
+     with Export, Convention => C, External_Name => "ce_sr_nodes";
+   function Result_TT_Hits return Integer_32
+     with Export, Convention => C, External_Name => "ce_sr_tt_hits";
+
+   procedure Result_Set (I, Score, Exact, Reply : Integer_32)
+     with Export, Convention => C, External_Name => "ce_sr_set";
+
+   --  Accepts the installed results if Count matches the legal moves;
+   --  returns 1 if accepted.
+   function Result_Finish (Count, Depth, Nodes : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_sr_finish";
+
 end Chess.API;

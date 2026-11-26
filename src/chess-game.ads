@@ -23,7 +23,7 @@ package Chess.Game is
    Jitter_Percent : constant := 5;
    Reserve_Ms    : constant := 10_000;   --  never planned into a think
    Moves_To_Go   : constant := 40;
-   Max_Target_Ms : constant := 30_000;
+   Max_Target_Ms : constant := 60_000;
 
    subtype Ply_Count is Natural range 0 .. Max_Plies;
    subtype Clock_Ms is Natural range 0 .. Max_Clock;
@@ -98,6 +98,8 @@ package Chess.Game is
       Status   : Status_Kind;
       Selected : Selection;          --  square of a human's chosen piece
       Promo_To : Selection;          --  target waiting for a promotion choice
+      External : Boolean;            --  a host worker searches (see Chess.API)
+      Fixed_Nodes : Natural;         --  > 0: node budget per move (seeded replays)
       Search   : Chess.Search.Search_State;   --  Auto think in progress
    end record;
 
@@ -145,7 +147,9 @@ package Chess.Game is
                  and then G.Status = Ongoing and then G.Plies < Max_Plies,
           Post => Is_Consistent (G) and then G.Plies = G.Plies'Old + 1;
 
-   --  Node budget for the side to move's think (from its clock).
+   --  Planned think time for the side to move (from its clock), and the
+   --  node budget (Target * Nodes_Per_Ms, or Fixed_Nodes when set).
+   function Think_Target_Ms (G : Game_State) return Natural;
    function Think_Budget (G : Game_State) return Natural;
 
    --  The Auto choice for the side to move, searched to the end in one call
