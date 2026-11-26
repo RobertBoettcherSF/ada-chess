@@ -291,6 +291,11 @@ package body Chess.API is
       end if;
    end Navigate;
 
+   procedure Navigate_To (N : Integer_32) is
+   begin
+      Chess.Game.Navigate_To (G, Natural (Integer_32'Max (0, Integer_32'Min (N, 100_000))));
+   end Navigate_To;
+
    function Last_From return Integer_32 is
      (if G.View_Ply = 0 then -1 else Integer_32 (G.Moves (G.View_Ply).From));
 

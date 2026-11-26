@@ -340,7 +340,8 @@ begin
       Keys : constant Keys_Access := new Chess.Search.Key_History;
 
       procedure Fixed (FEN : String; Depth : Positive; TT : Boolean;
-                       Best : out Natural; Score : out Integer; Ties : out Natural) is
+                       Best : out Natural; Score : out Integer; Ties : out Natural;
+                       Pruning : Boolean := False) is
          P  : Position;
          St : FEN_Status;
          L  : Move_List;
@@ -351,7 +352,7 @@ begin
          Generate_Legal (P, L);
          Keys (0) := P.Key;
          Chess.Search.Start (S.all, P, L, Default_Weights, 0, Natural'Last / 4,
-                             Use_TT => TT, Depth_Limit => Depth);
+                             Use_TT => TT, Depth_Limit => Depth, Pruning => Pruning);
          Chess.Search.Set_Limits (S.all, Natural'Last / 4, Natural'Last, Natural'Last);
          while not S.Done loop
             Chess.Search.Step (S.all, Keys.all, Natural'Last / 4);
@@ -407,6 +408,44 @@ begin
          end;
       end loop;
       Check (All_Same, "TT: same best score and move as without TT (5 positions, fixed depth)");
+
+      --  v0.6 pruning (null move, PVS, late-move reductions): fewer nodes,
+      --  the same best move on these positions (a quiet middlegame may pick
+      --  a move scored within 5), mate distance exact.
+      declare
+         M2 : aliased constant String := "k7/8/2K5/8/8/8/8/7R w - - 0 1";   --  1.Kb6 Kb8 2.Rh8#
+         Same_Best : Natural := 0;
+         Fewer : Boolean := True;
+         B1, B2, T1, T2 : Natural;
+         V1, V2 : Integer;
+         N1 : Natural;
+      begin
+         for C of Cases loop
+            Fixed (C.FEN.all, C.Depth + 1, True, B1, V1, T1);
+            N1 := S.Nodes;
+            declare
+               R  : Chess.Search.Ranked;
+               N  : Natural;
+            begin
+               Chess.Search.Ranking (S.all, R, N);
+               Fixed (C.FEN.all, C.Depth + 1, True, B2, V2, T2, Pruning => True);
+               Put_Line ("     pruning depth" & Natural'Image (C.Depth + 1) & ": score" & V1'Image
+                         & " /" & V2'Image & ", nodes" & N1'Image & " ->" & S.Nodes'Image
+                         & ", null cuts" & S.Null_Cuts'Image);
+               if (for some K in 1 .. T1 => R (K) = B2) or else abs (V1 - V2) <= 5 then
+                  Same_Best := Same_Best + 1;
+               end if;
+               Fewer := Fewer and then S.Nodes <= N1;
+            end;
+         end loop;
+         Check (Same_Best = Cases'Length and then Fewer,
+                "pruning: same best move as full width (or within 5), fewer nodes (5 positions)");
+         Fixed (M2, 5, True, B1, V1, T1);
+         Fixed (M2, 5, True, B2, V2, T2, Pruning => True);
+         Put_Line ("     mate in 2: score" & V1'Image & " /" & V2'Image);
+         Check (V1 = Chess.Search.Mate_Value - 3 and then V2 = V1 and then B1 = B2,
+                "pruning: mate in 2 found with exact distance (rook vs bare king)");
+      end;
    end;
 
    --  Chess.API

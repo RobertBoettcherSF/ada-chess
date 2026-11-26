@@ -40,6 +40,11 @@ package Chess.Search is
    type Killer_Pair is array (1 .. 2) of Move;
    type Killer_Table is array (0 .. Max_Ply) of Killer_Pair;
 
+   --  History heuristic: per side, from-square and to-square (0x88 indices)
+   --  of quiet moves that caused a cutoff; saturating, halved per iteration.
+   Max_History_Key : constant := 3_999;   --  stays below the killer keys
+   type History_Table is array (Color, Square, Square) of Natural;
+
    --  Transposition table: Zobrist key -> depth, bound, score, best move.
    --  Cleared at every Start, so a think does not depend on earlier ones.
    TT_Bits : constant := 16;
@@ -88,6 +93,9 @@ package Chess.Search is
       Use_TT      : Boolean;
       Depth_Limit : Positive;
       TT_Hits     : Natural;
+      Pruning     : Boolean;           --  null move, PVS and late-move reductions
+      Null_Cuts   : Natural;
+      History     : History_Table;
       TT          : TT_Table;
    end record;
 
@@ -99,7 +107,8 @@ package Chess.Search is
    procedure Start
      (S : in out Search_State; P : Position; Legal : Move_List;
       W : Weight_Array; Plies : Natural; Budget : Natural;
-      Use_TT : Boolean := True; Depth_Limit : Positive := Max_Depth)
+      Use_TT : Boolean := True; Depth_Limit : Positive := Max_Depth;
+      Pruning : Boolean := True)
      with Pre => Legal.Count > 0 and then Plies <= Max_History;
 
    --  Budget: the next depth starts only if it is expected to fit.

@@ -481,4 +481,15 @@ package body Chess.Game is
       Rebuild_View (G);
    end Navigate;
 
+   procedure Navigate_To (G : in out Game_State; Ply : Natural) is
+   begin
+      G.View_Ply := Natural'Min (Ply, G.Plies);
+      if G.View_Ply < G.Plies then
+         G.Running := False;
+         G.Selected := -1;
+         G.Promo_To := -1;
+      end if;
+      Rebuild_View (G);
+   end Navigate_To;
+
 end Chess.Game;

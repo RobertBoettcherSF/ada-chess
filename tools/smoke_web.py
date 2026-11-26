@@ -29,8 +29,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "test-shots")
 WASM = os.path.join(ROOT, "obj", "wasm", "chess.wasm")
 VIEWPORTS = [tuple(map(int, v.split("x"))) for v in os.environ.get("VIEWPORTS", "1280x800").split()]
-SEED_LINE = ["d4", "Nf6", "Nf3", "d5", "Nc3", "Qd6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
-FULL_SEED, FULL_RESULT, FULL_PLIES = 7, "1-0", 91          # node tools/selfplay_wasm.js 1 7 10 20000
+SEED_LINE = ["d4", "Nf6", "e3", "d5", "Nf3", "Qd6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
+FULL_SEED, FULL_RESULT, FULL_PLIES = 6, "1-0", 87          # node tools/selfplay_wasm.js 1 7 10 20000
 FIXED = "&nodes=20000"
 REQUIRED = ["schema", "stamp", "seeds", "test_key", "expected", "replay",
             "state_hash", "events", "errors", "environment", "custom"]
@@ -89,8 +89,10 @@ def game_checks(page, checks, name, w, h, downloads, version):
     checks["Play runs Auto moves"] = page.evaluate("adaChess.running()") == 1
     sans = page.evaluate("adaChess.sans()")
     checks["seeded SAN line"] = sans[:6] == SEED_LINE
-    body = page.inner_text("#moveBody")
-    checks["move list 1.d4 Nf6 2.Nf3"] = body.replace("\n", " ").startswith("1.d4 Nf6 2.Nf3")
+    cells = page.evaluate("[...document.querySelectorAll('#moveBody td.mv')].slice(0, 3).map(c => c.textContent)")
+    head = page.evaluate("[...document.querySelectorAll('#moveBody table.sheet th')].slice(0, 3).map(c => c.textContent)")
+    checks["scoresheet '# | White | Black' with 1.d4 Nf6 2.e3"] = head == ["#", "White", "Black"] and cells == ["d4", "Nf6", "e3"]
+    checks["header 'Limit: 10 min'"] = page.inner_text("#level").startswith("Limit: 10 min")
     checks["worker answers (fixed nodes = same moves as Node)"] = (
         page.evaluate("adaChess.engineMode()") == "worker" and page.evaluate("adaChess.workerMoves()") >= 5)
     page.wait_for_selector("#thinkOv.show", timeout=10000)
@@ -169,6 +171,16 @@ def game_checks(page, checks, name, w, h, downloads, version):
         checks["game end downloads w + b side files"] = (
             len(new) == 2 and all(side_file_ok(d.path(), "b" if "-b-" in d.suggested_filename else "w", version)[0] for d in new))
         print("     end files:", [(d.suggested_filename, os.path.getsize(d.path())) for d in new])
+        # scoresheet: moves 26+ in a second block beside the first; clicking a cell navigates
+        tables = page.evaluate("document.querySelectorAll('#moveBody .pair table.sheet').length")
+        second = page.evaluate("document.querySelectorAll('#moveBody table.sheet')[1]?.querySelector('td.no')?.textContent")
+        page.click("#moveBody td[data-ply='19']")
+        clicked = page.evaluate("document.querySelector('#moveBody td.cur')?.dataset.ply") == "19"
+        page.click("#navFwd")
+        fwd = page.evaluate("document.querySelector('#moveBody td.cur')?.dataset.ply") == "20"
+        page.click("#navEnd")
+        checks["scoresheet: 2nd block from move 26, click + nav move the highlight"] = (
+            tables == 2 and second == "26" and clicked and fwd)
         for d in new:
             d.save_as(os.path.join(SHOTS, d.suggested_filename))
 

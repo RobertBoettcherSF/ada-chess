@@ -179,6 +179,10 @@ package Chess.API is
    procedure Navigate (Cmd : Integer_32)
      with Export, Convention => C, External_Name => "ce_nav";
 
+   --  Shows the position after ply N (scoresheet click); clamped.
+   procedure Navigate_To (N : Integer_32)
+     with Export, Convention => C, External_Name => "ce_nav_to";
+
    --  From / to square of the last move in the view, or -1.
    function Last_From return Integer_32
      with Export, Convention => C, External_Name => "ce_last_from";

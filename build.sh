@@ -55,7 +55,7 @@ ce_ply_depth ce_ply_nodes ce_ply_cand_reply ce_think_active ce_think_depth ce_th
 ce_think_best ce_think_score ce_think_reply \
 ce_set_external ce_set_fixed_nodes ce_think_pending ce_think_budget ce_think_target_ms \
 ce_move_code ce_play_code ce_search_start ce_search_step ce_search_limits ce_sr_count \
-ce_sr_score ce_sr_exact ce_sr_reply ce_sr_depth ce_sr_nodes ce_sr_tt_hits ce_sr_set ce_sr_finish"
+ce_sr_score ce_sr_exact ce_sr_reply ce_sr_depth ce_sr_nodes ce_sr_tt_hits ce_sr_set ce_sr_finish ce_nav_to"
 set --
 for E in $EXPORTS; do set -- "$@" "--export=$E"; done
 "$LD" --no-entry --allow-undefined --strip-all "$@" \

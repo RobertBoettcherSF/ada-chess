@@ -141,6 +141,11 @@ package Chess.Game is
    procedure Navigate (G : in out Game_State; Cmd : Nav_Command)
      with Pre => Is_Consistent (G), Post => Is_Consistent (G);
 
+   --  Shows the position after ply Ply (clamped to 0 .. Plies), as the
+   --  scoresheet does when a move is clicked; pauses like Navigate.
+   procedure Navigate_To (G : in out Game_State; Ply : Natural)
+     with Pre => Is_Consistent (G), Post => Is_Consistent (G);
+
    --  Plays legal move Index of Current.
    procedure Play (G : in out Game_State; Index : Positive)
      with Pre => Is_Consistent (G) and then Index <= G.Legal.Count

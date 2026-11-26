@@ -32,9 +32,10 @@ button { font: inherit; }
   font-size: calc(var(--sq) * .78); line-height: 1; }
 .pc.w { color: #fff; -webkit-text-stroke: 1.2px #000; paint-order: stroke fill; text-shadow: 0 0 1px #000; }
 .pc.b { color: #000; }
-.co { position: absolute; font-size: max(9px, calc(var(--sq) * .17)); opacity: .75; pointer-events: none; }
-.co.f { right: 2px; bottom: 1px; } .co.r { left: 2px; top: 1px; }
-.sq.l .co { color: var(--dark); } .sq.d .co { color: var(--light); }
+.co { position: absolute; font: bold max(11px, calc(var(--sq) * .25))/1 "DejaVu Sans", Verdana, sans-serif;
+  pointer-events: none; z-index: 1; }
+.co.f { right: 3px; bottom: 2px; } .co.r { left: 3px; top: 2px; }
+.sq.l .co { color: #6b4422; } .sq.d .co { color: #fff7e6; text-shadow: 0 0 2px rgba(0,0,0,.45); }
 #nav { display: flex; gap: 0; }
 #nav button { width: 38px; height: 32px; padding: 0; font-size: 16px; }
 #nav button:disabled { color: #808080; }
@@ -50,7 +51,8 @@ button { font: inherit; }
 #moves { flex: 1; min-height: 190px; display: flex; flex-direction: column; background: #c8c8c8; }
 #moves .hd { text-align: center; padding: 4px; background: var(--win); border-bottom: 1px solid var(--lo); }
 #moves .hd b { display: block; }
-#moves .body { flex: 1; padding: 6px 8px; overflow-y: auto; color: #555; }
+#moves .body { flex: 1; position: relative; min-height: 150px; overflow: hidden; color: #555; }
+#moveBody { position: absolute; inset: 0; overflow-y: auto; }   /* no intrinsic height: the page never grows */
 #engine { padding: 10px; display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: start; }
 #engine .box { padding: 3px 8px; text-align: center; }
 #engine .name { font-weight: bold; }
@@ -69,13 +71,23 @@ button { font: inherit; }
 .sq.tgt::after { content: ""; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(16, 80, 208, .55); }
 .sq.tgt.occ::after { width: 86%; height: 86%; background: transparent; border: 3px solid rgba(16, 80, 208, .7); }
 .sq.click { cursor: pointer; }
-#moveBody .mv { padding: 0 2px; cursor: default; }
-#moveBody .mv.cur { background: #707070; color: #fff; }
-#moveBody .no { color: #000; margin-left: 4px; }
-#moves #moveBody { color: #000; line-height: 1.6; }
+#moves #moveBody { color: #000; padding: 4px 6px; }
 #moveBody .empty { color: #555; }
+#moveBody .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: start; }
+#moveBody .pair + .pair { margin-top: 6px; }
+#moveBody table.sheet { width: 100%; border-collapse: collapse; table-layout: fixed; background: #fffef6;
+  font: 13px/1.25 "DejaVu Sans", Verdana, sans-serif; }
+#moveBody .sheet th, #moveBody .sheet td { border: 1px solid #8a8a8a; padding: 1px 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#moveBody .sheet th { background: #dcdcdc; font-weight: bold; text-align: left; font-size: 12px;
+  position: sticky; top: 0; z-index: 1; box-shadow: 0 1px 0 #8a8a8a; }
+#moveBody .sheet col.n { width: 2.4em; }
+#moveBody .sheet td.no { text-align: right; color: #444; background: #f0efe6; }
+#moveBody .sheet td.mv { cursor: pointer; }
+#moveBody .sheet td.mv:hover { background: #e8e4c8; }
+#moveBody .sheet td.mv.cur { background: #3a5fa8; color: #fff; font-weight: bold; }
+#moveBody .sheet tr.last td.no { color: #000; font-weight: bold; }
 #nav #btnClaim { width: auto; padding: 0 8px; font-size: 12px; margin-left: 8px; }
-#moveBody .res { font-weight: bold; margin-left: 4px; }
+#moveBody .res { display: block; font-weight: bold; margin: 6px 0 2px; text-align: center; }
 #engLine .cands { font: 12px/1.4 "DejaVu Sans Mono", Consolas, monospace; color: #333; margin-top: 2px; }
 .promo { display: flex; gap: 8px; justify-content: center; }
 .promo button { width: 64px; height: 64px; font-size: 44px; line-height: 1; padding: 0; cursor: pointer; }
@@ -130,10 +142,10 @@ button { font: inherit; }
     </div>
     <div id="moves" class="sunken">
       <div class="hd"><b data-t="players"></b><span id="level"></span></div>
-      <div class="body" id="moveBody"></div>
+      <div class="body"><div id="moveBody"></div></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.5</div>
+      <div class="box raised name" id="engName">ada-chess 0.6</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
       <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
@@ -217,7 +229,7 @@ const T = {
   "en-GB": { exit: "EXIT", new: "NEW", board: "BOARD", autoWhite: "Auto White", autoBlack: "Auto Black",
     autoHint: "engine arrives in item 7", debug: "Debug", soundOn: "Sound on", soundOff: "Sound off",
     whiteToMove: "White to move", blackToMove: "Black to move", ended: "Session ended. Press NEW.",
-    players: "White \u2013 Black", level: "Level", noMoves: "No moves yet.", enginePending: "Engine arrives in item 7.",
+    players: "White \u2013 Black", level: "Limit", limitNone: "none", colWhite: "White", colBlack: "Black", noMoves: "No moves yet.", enginePending: "Engine arrives in item 7.",
     navStart: "Start", navBack: "Back", navPlay: "Play / pause", navFwd: "Forward", navEnd: "End",
     rpTitle: "Debug report (F9)", rpPrompt: "What did you expect?", download: "Download", cancel: "Cancel",
     exitAsk: "End this session? The board goes back to the start.", newer: "A newer version is available.",
@@ -225,7 +237,7 @@ const T = {
   de: { exit: "ENDE", new: "NEU", board: "BRETT", autoWhite: "Auto Wei\u00df", autoBlack: "Auto Schwarz",
     autoHint: "Engine folgt in Punkt 7", debug: "Debug", soundOn: "Ton an", soundOff: "Ton aus",
     whiteToMove: "Wei\u00df am Zug", blackToMove: "Schwarz am Zug", ended: "Sitzung beendet. NEU dr\u00fccken.",
-    players: "Wei\u00df \u2013 Schwarz", level: "Stufe", noMoves: "Noch keine Z\u00fcge.", enginePending: "Engine folgt in Punkt 7.",
+    players: "Wei\u00df \u2013 Schwarz", level: "Limit", limitNone: "keins", colWhite: "Wei\u00df", colBlack: "Schwarz", noMoves: "Noch keine Z\u00fcge.", enginePending: "Engine folgt in Punkt 7.",
     navStart: "Anfang", navBack: "Zur\u00fcck", navPlay: "Abspielen / Pause", navFwd: "Vor", navEnd: "Ende",
     rpTitle: "Debug-Bericht (F9)", rpPrompt: "Was hast du erwartet?", download: "Herunterladen", cancel: "Abbrechen",
     exitAsk: "Sitzung beenden? Das Brett geht zur Grundstellung zur\u00fcck.", newer: "Eine neuere Version ist verf\u00fcgbar.",
@@ -233,7 +245,7 @@ const T = {
   es: { exit: "SALIR", new: "NUEVO", board: "TABLERO", autoWhite: "Auto Blancas", autoBlack: "Auto Negras",
     autoHint: "el motor llega en el punto 7", debug: "Depurar", soundOn: "Sonido s\u00ed", soundOff: "Sonido no",
     whiteToMove: "Juegan blancas", blackToMove: "Juegan negras", ended: "Sesi\u00f3n terminada. Pulsa NUEVO.",
-    players: "Blancas \u2013 Negras", level: "Nivel", noMoves: "A\u00fan no hay jugadas.", enginePending: "El motor llega en el punto 7.",
+    players: "Blancas \u2013 Negras", level: "L\u00edmite", limitNone: "ninguno", colWhite: "Blancas", colBlack: "Negras", noMoves: "A\u00fan no hay jugadas.", enginePending: "El motor llega en el punto 7.",
     navStart: "Inicio", navBack: "Atr\u00e1s", navPlay: "Reproducir / pausa", navFwd: "Adelante", navEnd: "Final",
     rpTitle: "Informe de depuraci\u00f3n (F9)", rpPrompt: "\u00bfQu\u00e9 esperabas?", download: "Descargar", cancel: "Cancelar",
     exitAsk: "\u00bfTerminar la sesi\u00f3n? El tablero vuelve a la posici\u00f3n inicial.", newer: "Hay una versi\u00f3n m\u00e1s nueva.",
@@ -241,7 +253,7 @@ const T = {
   fr: { exit: "QUITTER", new: "NOUVEAU", board: "\u00c9CHIQUIER", autoWhite: "Auto Blancs", autoBlack: "Auto Noirs",
     autoHint: "le moteur arrive \u00e0 l\u2019\u00e9tape 7", debug: "D\u00e9bogage", soundOn: "Son activ\u00e9", soundOff: "Son coup\u00e9",
     whiteToMove: "Trait aux blancs", blackToMove: "Trait aux noirs", ended: "Session termin\u00e9e. Appuyez sur NOUVEAU.",
-    players: "Blancs \u2013 Noirs", level: "Niveau", noMoves: "Pas encore de coups.", enginePending: "Le moteur arrive \u00e0 l\u2019\u00e9tape 7.",
+    players: "Blancs \u2013 Noirs", level: "Limite", limitNone: "aucune", colWhite: "Blancs", colBlack: "Noirs", noMoves: "Pas encore de coups.", enginePending: "Le moteur arrive \u00e0 l\u2019\u00e9tape 7.",
     navStart: "D\u00e9but", navBack: "Arri\u00e8re", navPlay: "Lecture / pause", navFwd: "Avant", navEnd: "Fin",
     rpTitle: "Rapport de d\u00e9bogage (F9)", rpPrompt: "Qu\u2019attendiez-vous ?", download: "T\u00e9l\u00e9charger", cancel: "Annuler",
     exitAsk: "Terminer la session ? L\u2019\u00e9chiquier revient \u00e0 la position initiale.", newer: "Une version plus r\u00e9cente existe.",
@@ -314,6 +326,13 @@ let soundOn = store.get("sound", true);
 let ended = false;
 const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true) };
 const BASE_MS = 10 * 60 * 1000;
+const INC_MS = 0;   // no increment yet; the header shows "Limit: 10+5" when there is one
+// Header time limit: "Limit: 10 min", "Limit: 10+5" (minutes + seconds increment), "Limit: none".
+function limitText(base, inc) {
+  if (!base) return tr("level") + ": " + tr("limitNone");
+  const m = Math.round(base / 60000 * 100) / 100;
+  return tr("level") + ": " + (inc ? m + "+" + Math.round(inc / 1000) : m + " min");
+}
 // ?nodes=N: fixed node budget per move, so the same seed replays the same game.
 const FIXED_NODES = Math.max(0, Math.min(2e9, Number(new URLSearchParams(location.search).get("nodes")) || 0));
 const urlSeed = Number(new URLSearchParams(location.search).get("seed"));
@@ -404,26 +423,51 @@ function drawBoard() {
     }
   }
 }
+// Scoresheet (v0.6): blocks of 25 move numbers with "# | White | Black";
+// moves 1-25 left, 26-50 right, then the next pair of blocks below.
+const SHEET_ROWS = 25;
 function drawMoves() {
   const body = $("moveBody");
   body.textContent = "";
   const n = ada.ce_plies(), v = ada.ce_view_ply();
   if (n === 0) { const e = document.createElement("span"); e.className = "empty"; e.textContent = tr("noMoves"); body.appendChild(e); return; }
-  let cur = null;
-  for (let p = 1; p <= n; p++) {
-    if (p % 2 === 1) { const no = document.createElement("span"); no.className = "no"; no.textContent = ((p + 1) / 2) + "."; body.appendChild(no); }
-    const m = document.createElement("span");
-    m.className = "mv" + (p === v ? " cur" : "");
-    m.dataset.ply = p;
-    m.textContent = adaSan(p);
-    body.appendChild(m);
-    body.appendChild(document.createTextNode(" "));
-    if (p === v) cur = m;
+  const rows = Math.ceil(n / 2), blocks = Math.ceil(rows / SHEET_ROWS);
+  let cur = null, lastRow = null, pair = null;
+  for (let b = 0; b < blocks; b++) {
+    if (b % 2 === 0) { pair = document.createElement("div"); pair.className = "pair"; body.appendChild(pair); }
+    const t = document.createElement("table"); t.className = "sheet";
+    t.innerHTML = '<colgroup><col class="n"><col><col></colgroup>';
+    const hr = t.createTHead().insertRow();
+    for (const h of ["#", tr("colWhite"), tr("colBlack")]) { const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); }
+    const tb = t.createTBody();
+    for (let r = b * SHEET_ROWS + 1; r <= Math.min(rows, (b + 1) * SHEET_ROWS); r++) {
+      const tr_ = tb.insertRow();
+      const no = tr_.insertCell(); no.className = "no"; no.textContent = r;
+      for (const p of [2 * r - 1, 2 * r]) {
+        const c = tr_.insertCell();
+        if (p <= n) {
+          c.className = "mv" + (p === v ? " cur" : "");
+          c.dataset.ply = p;
+          c.textContent = adaSan(p);
+          if (p === v) cur = c;
+        }
+      }
+      if (r === rows) { tr_.className = "last"; lastRow = tr_; }
+    }
+    pair.appendChild(t);
   }
   const r = ada.ce_result();
-  if (r > 0) { const e = document.createElement("span"); e.className = "res"; e.id = "moveResult"; e.textContent = RES_SCORE[r]; body.appendChild(e); }
-  if (cur) cur.scrollIntoView({ block: "nearest" });
-  else if (r > 0) body.lastChild.scrollIntoView({ block: "nearest" });
+  let res = null;
+  if (r > 0) { res = document.createElement("span"); res.className = "res"; res.id = "moveResult"; res.textContent = RES_SCORE[r]; body.appendChild(res); }
+  keepInView(body, cur || (v === n ? (res || lastRow) : null) || lastRow);
+}
+// Scrolls only the scoresheet (not the page) so the row is visible.
+function keepInView(box, el) {
+  if (!el) return;
+  const b = box.getBoundingClientRect(), e = el.getBoundingClientRect();
+  const head = 20;   // sticky '# | White | Black' row
+  if (e.top < b.top + head) box.scrollTop -= b.top + head - e.top + 2;
+  else if (e.bottom > b.bottom) box.scrollTop += e.bottom - b.bottom + 4;
 }
 function fmtClock(ms) {
   const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
@@ -522,7 +566,7 @@ function drawTexts() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = tr(el.dataset.t); });
   document.querySelectorAll("[data-title]").forEach((el) => { el.title = tr(el.dataset.title); el.setAttribute("aria-label", tr(el.dataset.title)); });
-  $("level").textContent = tr("level") + " = 10 min \u00a0 " + new Date().toLocaleDateString(lang);
+  $("level").textContent = limitText(BASE_MS, INC_MS) + " \u00a0 " + new Date().toLocaleDateString(lang);
   $("btnSound").textContent = soundOn ? tr("soundOn") : tr("soundOff");
   $("btnSound").setAttribute("aria-pressed", String(!soundOn));
   document.querySelectorAll(".flag").forEach((f) => f.setAttribute("aria-pressed", String(f.dataset.lang === lang)));
@@ -694,6 +738,11 @@ document.querySelectorAll("#promoBtns button").forEach((b) => {
 });
 $("promoCancel").onclick = () => { click(); show("mPromo", false); ada.ce_click(ada.ce_selected()); drawGame(); };
 const NAV = { navStart: 0, navBack: 1, navFwd: 2, navEnd: 3 };
+$("moveBody").addEventListener("click", (ev) => {
+  const c = ev.target.closest("td.mv");
+  if (!c) return;
+  click(); ada.ce_nav_to(Number(c.dataset.ply)); event("nav", { to: Number(c.dataset.ply), view: ada.ce_view_ply() }); drawGame();
+});
 for (const id of Object.keys(NAV)) $(id).onclick = () => { click(); ada.ce_nav(NAV[id]); event("nav", { cmd: NAV[id], view: ada.ce_view_ply() }); drawGame(); };
 $("board").addEventListener("click", (e) => {
   const sq = e.target.closest(".sq");
@@ -773,8 +822,8 @@ function buildReport(expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.5", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.5" },
+    engine: { name: "ada-chess", version: "0.6", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.6" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },
