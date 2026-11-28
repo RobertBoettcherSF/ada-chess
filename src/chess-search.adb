@@ -1,3 +1,4 @@
+with Chess.Rules;
 with Chess.Zobrist;
 package body Chess.Search is
 
@@ -46,6 +47,19 @@ package body Chess.Search is
       end if;
       return Key;
    end Order_Key;
+
+   --  Pawn move of the side to move to its 6th or 7th rank (v0.8).
+   function Pawn_To_Rank (P : Position; M : Move; Seventh_Only : Boolean) return Boolean is
+      R : constant Rank_Index := Rank_Of (M.To);
+   begin
+      if P.Cells (M.From) = Empty or else Kind_Of (P.Cells (M.From)) /= Pawn then
+         return False;
+      elsif P.Side = White then
+         return R = 6 or else (not Seventh_Only and then R = 5);
+      else
+         return R = 1 or else (not Seventh_Only and then R = 2);
+      end if;
+   end Pawn_To_Rank;
 
    --  Context passed below a null move (no piece moved, nothing taken).
    Null_Info : constant Last_Move := (Kind => Pawn, Capture => False, Promotion => False);
@@ -101,6 +115,28 @@ package body Chess.Search is
       S.Depth_Limit := Depth_Limit;
       S.TT_Hits := 0;
       S.Pruning := Pruning;
+      S.Draw_Hits := 0;
+      declare
+         Non_Pawn : Natural := 0;
+         Diff     : Integer := 0;
+      begin
+         for Sq in Square loop
+            if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty then
+               declare
+                  K : constant Piece_Kind := Kind_Of (P.Cells (Sq));
+                  V : constant Natural := Piece_Value (K);
+               begin
+                  if K not in Pawn | King then
+                     Non_Pawn := Non_Pawn + V;
+                  end if;
+                  Diff := Diff + (if Color_Of (P.Cells (Sq)) = White then V else -V);
+               end;
+            end if;
+         end loop;
+         S.Endgame := Non_Pawn <= Endgame_Material;
+         S.Has_Ahead := abs Diff >= Ahead_Margin;
+         S.Ahead := (if Diff > 0 then White else Black);
+      end;
       S.Null_Cuts := 0;
       for C in Color loop
          for F in Square loop
@@ -251,6 +287,7 @@ package body Chess.Search is
          Has_TT_Move : Boolean := False;
          Done_M  : array (1 .. Max_Moves) of Boolean := [others => False];
          Searched : Natural := 0;
+         Draws_In : constant Natural := S.Draw_Hits;   --  a contempt draw below: no TT store
          U       : Undo_Info;
       begin
          Best := No_Move;
@@ -264,12 +301,31 @@ package body Chess.Search is
          S.Path (Ply) := P.Key;
          Generate_Legal (P, L);
          In_Chk := In_Check (P, P.Side);
-         if L.Count = 0 then
-            return (if In_Chk then -(Mate_Value - Ply) else Leaf (1));
+         if L.Count = 0 and then In_Chk then
+            return -(Mate_Value - Ply);
          end if;
          Reps := Repetitions (P, Ply);
+         --  With a side ahead at the root every draw scores the same: a
+         --  stalemate, a dead position (only possible right after a
+         --  capture), a repetition or the 50-move rule.
+         if S.Has_Ahead and then
+           (L.Count = 0
+            or else (P.Halfmove = 0 and then Chess.Rules.Insufficient_Material (P)))
+         then
+            S.Draw_Hits := S.Draw_Hits + 1;
+            return (if P.Side = S.Ahead then -(S.W (Draw) / 100) else S.W (Draw) / 100);
+         end if;
+         if L.Count = 0 then
+            return Leaf (1);
+         end if;
          if Reps >= 2 or else P.Halfmove >= 100 then
-            return Leaf (3);    --  a repetition counts as a draw in search
+            --  A repetition or the 50-move rule counts as a draw in search;
+            --  with a side ahead at the root it is bad for that side.
+            if S.Has_Ahead then
+               S.Draw_Hits := S.Draw_Hits + 1;
+               return (if P.Side = S.Ahead then -(S.W (Draw) / 100) else S.W (Draw) / 100);
+            end if;
+            return Leaf (3);
          end if;
          --  Transposition table (main search only).
          if S.Use_TT and then not Q_Search then
@@ -369,7 +425,8 @@ package body Chess.Search is
             begin
                for J in 1 .. L.Count loop
                   if not Done_M (J)
-                    and then (not Q_Search or else In_Chk or else Is_Noisy (L.Items (J)))
+                    and then (not Q_Search or else In_Chk or else Is_Noisy (L.Items (J))
+                              or else (S.Endgame and then Pawn_To_Rank (P, L.Items (J), True)))
                     and then (Pick = 0 or else Keys_O (J) > Keys_O (Pick))
                   then
                      Pick := J;
@@ -385,6 +442,11 @@ package body Chess.Search is
                   Has_R : Boolean;
                   V     : Integer;
                   Red   : Natural := 0;
+                  --  Endgame: one ply more for a pawn push to the 6th/7th.
+                  Ext   : constant Natural :=
+                    (if S.Endgame and then not Q_Search and then Ply < Max_Ply - 16
+                       and then Pawn_To_Rank (P, M, False) then 1 else 0);
+                  D1    : constant Integer := Depth - 1 + Ext;
                begin
                   Make_Move (P, M, U);
                   if S.Pruning and then not Q_Search and then Searched > 1 then
@@ -392,23 +454,24 @@ package body Chess.Search is
                      --  window first; late quiet moves at depth 3+ are also
                      --  reduced by one ply (not in or into check, not killers).
                      if Depth >= 3 and then Searched > 3 and then not In_Chk
+                       and then not S.Endgame and then Ext = 0
                        and then Keys_O (Pick) < 4_000 and then not Is_Noisy (M)
                        and then not In_Check (P, P.Side)
                      then
                         Red := 1;
                      end if;
-                     V := -Node (P, Depth - 1 - Red, -Alpha - 1, -Alpha, Ply + 1,
+                     V := -Node (P, D1 - Red, -Alpha - 1, -Alpha, Ply + 1,
                                  Last_MB - Bonus, Info, R, Has_R);
                      if not Aborted and then V > Alpha and then Red > 0 then
-                        V := -Node (P, Depth - 1, -Alpha - 1, -Alpha, Ply + 1,
+                        V := -Node (P, D1, -Alpha - 1, -Alpha, Ply + 1,
                                     Last_MB - Bonus, Info, R, Has_R);
                      end if;
                      if not Aborted and then V > Alpha and then V < Beta then
-                        V := -Node (P, Depth - 1, -Beta, -Alpha, Ply + 1,
+                        V := -Node (P, D1, -Beta, -Alpha, Ply + 1,
                                     Last_MB - Bonus, Info, R, Has_R);
                      end if;
                   else
-                     V := -Node (P, Depth - 1, -Beta, -Alpha, Ply + 1, Last_MB - Bonus, Info, R, Has_R);
+                     V := -Node (P, D1, -Beta, -Alpha, Ply + 1, Last_MB - Bonus, Info, R, Has_R);
                   end if;
                   Unmake_Move (P, M, U);
                   if Aborted then
@@ -439,7 +502,9 @@ package body Chess.Search is
                end;
             end;
          end loop;
-         if S.Use_TT and then not Q_Search and then Depth <= Max_Depth then
+         if S.Use_TT and then not Q_Search and then Depth <= Max_Depth
+           and then S.Draw_Hits = Draws_In
+         then
             declare
                E : TT_Entry renames S.TT (Slot (P.Key));
             begin
@@ -523,6 +588,7 @@ package body Chess.Search is
                U       : Undo_Info;
                R       : Move;
                Has_R   : Boolean;
+               Ext     : Natural;
             begin
                --  Window: exact scores for anything that can still be in
                --  the top three (ties included).
@@ -557,8 +623,9 @@ package body Chess.Search is
                Alpha := (if N_Exact >= Max_Cands then Third - 1 else -Infinity);
                S.Path (0) := S.Root.Key;
                Move_Nodes := 0;
+               Ext := (if S.Endgame and then Pawn_To_Rank (S.Root, M, False) then 1 else 0);
                Make_Move (S.Root, M, U);
-               V := -Node (S.Root, S.Depth - 1, -Infinity, -Alpha, 1, 0, Info, R, Has_R);
+               V := -Node (S.Root, S.Depth - 1 + Ext, -Infinity, -Alpha, 1, 0, Info, R, Has_R);
                Unmake_Move (S.Root, M, U);
                if Aborted then
                   Stop (S);

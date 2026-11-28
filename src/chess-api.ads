@@ -232,6 +232,8 @@ package Chess.API is
    function Think_Budget return Integer_32
      with Export, Convention => C, External_Name => "ce_think_budget";
 
+   function Think_Hard_Ms return Integer_32
+     with Export, Convention => C, External_Name => "ce_think_hard_ms";
    function Think_Target_Ms return Integer_32
      with Export, Convention => C, External_Name => "ce_think_target_ms";
 

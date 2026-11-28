@@ -194,11 +194,16 @@ package body Chess.Game is
    -- Think_Budget --
    ------------------
 
+   function Think_Cap_Ms (G : Game_State) return Natural is
+     (Natural'Min (G.Clock (G.Current.Side) / 100 * Max_Think_Pct, Max_Target_Ms));
+
    function Think_Target_Ms (G : Game_State) return Natural is
       C      : constant Natural := G.Clock (G.Current.Side);
-      Avail  : constant Natural :=
-        (if C > Reserve_Ms then (C - Reserve_Ms) / 10_000 * 10_000 else 0);
-      Target : Natural := Avail / Moves_To_Go;
+      Avail  : constant Natural := (if C > Reserve_Ms then C - Reserve_Ms else 0);
+      Own_Moves : constant Natural := G.Current.Fullmove - 1;
+      Left   : constant Positive :=
+        Natural'Max (Min_Moves_Left, Moves_To_Go - Natural'Min (Own_Moves, Moves_To_Go));
+      Target : Natural := Avail / Left;
       Critical : constant Boolean :=
         In_Check (G.Current, G.Current.Side)
         or else (G.Plies > 0 and then G.Moves (G.Plies).Kind in Capture | En_Passant);
@@ -208,8 +213,17 @@ package body Chess.Game is
       elsif G.Current.Fullmove <= 4 then
          Target := Target / 2;          --  opening: shorter
       end if;
-      return Natural'Min (Target, Natural'Min (Avail / 8, Max_Target_Ms));
+      return Natural'Min (Target, Think_Cap_Ms (G));
    end Think_Target_Ms;
+
+   function Think_Hard_Ms (G : Game_State) return Natural is
+     (Natural'Min (Think_Target_Ms (G) * 3 / 2, Think_Cap_Ms (G)));
+
+   function Pace_Ms (G : Game_State) return Natural is
+      C : constant Natural := G.Clock (G.Current.Side);
+   begin
+      return (if C > Reserve_Ms then Auto_Interval else Natural'Max (50, C / 40));
+   end Pace_Ms;
 
    function Think_Budget (G : Game_State) return Natural is
       Target : constant Natural := Think_Target_Ms (G);
@@ -403,7 +417,7 @@ package body Chess.Game is
       if G.Auto (Side) and then G.Plies < Max_Plies and then G.Legal.Count > 0 then
          G.Waited := Natural'Min (G.Waited + Elapsed, Max_Tick);
          if Can_Claim (G) then
-            if G.Waited >= Auto_Interval then
+            if G.Waited >= Pace_Ms (G) then
                Claim_Draw (G);
                Changed := True;
             end if;
@@ -434,7 +448,7 @@ package body Chess.Game is
             end if;
             Changed := True;     --  the engine panel shows the think
          end if;
-         if G.Search.Done and then G.Waited >= Auto_Interval then
+         if G.Search.Done and then G.Waited >= Pace_Ms (G) then
             Finish_Think (G, Index, Info);
             Note_Score (G, Side, Info.Score);
             if G.Auto_Resign and then Should_Resign (G, Side) then

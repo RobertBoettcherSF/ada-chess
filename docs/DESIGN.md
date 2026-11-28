@@ -1,6 +1,6 @@
-# ada-chess — design draft 0.7
+# ada-chess — design draft 0.8
 
-Status: draft 0.3 (2026-11-26), Robert's answers folded in; items 1–3 and the core of 6–7 landed (v0.7). Repo: `RobertBoettcherSF/ada-chess`, **public** (GitHub Pages + githack).
+Status: draft 0.3 (2026-11-26), Robert's answers folded in; items 1–3 and the core of 6–7 landed (v0.8). Repo: `RobertBoettcherSF/ada-chess`, **public** (GitHub Pages + githack).
 
 ## 1. Goals
 
@@ -308,4 +308,33 @@ Context: in Robert's v0.6 game (seed 84026142) White passed +500 at ply 77 and B
 - **Smoke.** Native (77 checks, perft 11/11): Auto Black a queen and a rook down (`k7/ppp5/8/8/8/8/5PPP/3QR1K1 b`, White's rook walks up the e-file so nothing repeats) resigns on its 5th search after 4 moves (scores −1575 … −1571); with the toggle off it plays on; `Should_Resign` is false against a bare king and against a lone knight and true with a rook on the board for the same run; human resign side rules. Web (Chromium 1280x800, 28/28): toggle on by default and switching the Ada flag, Resign + confirm (Cancel keeps playing, Resign gives `0-1 White resigns`, scoresheet `White resigns 0-1`, files `white_resigns` by human), and the fixed-nodes game seed 6 now ends `Black resigns 1-0` at ply 83 (it was mate at ply 87) with both files carrying the 5 scores (−1102, −1227, −1295, −999994, −1884).
 - **Self-play** (`node tools/selfplay_wasm.js 20 1 10 20000`, with and without `RESIGN=0`; the games are the same up to the resignation): 14 of 20 games ended by resignation, 3 by mate, 3 drawn. Of the 14, 12 would have ended in mate for the same winner, on average 18 plies later (median 10, range 2–48 plies); 2 would have been draws with both sides at 20,000 nodes (seed 5: White resigned at ply 82, the game ends in stalemate at ply 102; seed 11: Black resigned at ply 179, the game ends by the 50-move rule at ply 273).
 - Deviations: the resignation replaces the 5th bad move (the move is not played), so the files hold 4 played moves' scores plus the final search; the 2 resigned-but-drawable self-play games show the −700 / 5-move rule can give up positions a weak engine would not convert — kept as specified, the threshold and count are constants in `Chess.Game` if Robert wants them stricter.
+
+## 20. v0.8 as landed (time use, endgame search, progress pressure, 2026-11-28)
+
+Context: in Robert's v0.7 game (seed 1131323919) White was about +2 (rook v knight) from move ~70, shuffled ~50 moves while the score drifted to +0.2, then 122.Rd5? Nc3 lost the rook with both clocks under a minute (1 s thinks); single thinks of 35 s and 42 s overshot their budget. Fitness weights, resignation and the UI are unchanged; no new fitness terms.
+
+- **Time use** (`Chess.Game`): the target is `(clock − 10 s reserve) / moves left` with moves left = `max (25, 40 − moves played)` (so never more than 1/25 of the usable clock, also after move 40), ×2 in critical positions as before, /2 in the first 4 moves; then capped at **5 % of the remaining clock** (`Max_Think_Pct`, and 60 s absolute). The old rounding of the usable clock to 10 s steps is gone (it made 15 s clocks think 0 ms). New `Think_Hard_Ms = min (1.5 × target, 5 % cap)` (export `ce_think_hard_ms`). The 0.5 s minimum between Auto moves stays; inside the 10 s reserve the pause becomes `max (50 ms, clock / 40)` (`Pace_Ms`) so a short clock is not eaten by the pause itself.
+- **Hard stop** (worker, `web/template.html`): after every 10,000-node slice the worker re-plans the node limits from the measured speed; the hard node limit is `nodes + 0.8 × (hard − elapsed) × slowest recent slice speed`, and once past the hard time the next step stops at once (last completed depth is used). The search core already aborts inside a root move when the node limit is hit.
+- **Endgame search** (`Chess.Search`): `Endgame` when the non-pawn material of both sides together is ≤ 1500 at the root (`Endgame_Material`). Then a pawn push to the 6th/7th rank (own view) is extended one ply (not in quiescence, not near `Max_Ply`); quiescence also searches pushes to the 7th/promotions; late-move reductions run only when not `Endgame` (and never on an extended move).
+- **Progress pressure** (`Chess.Search`): if one side is ≥ 100 cp ahead on material at the root (`Ahead_Margin`), every draw found in the tree — repetition, 50-move rule, stalemate, dead position (checked only right after a capture) — scores the Draw weight (300 cp) **against** that side and for the other one, instead of the usual leaf value. One rule, existing weight; no new term. Nodes whose subtree saw such a draw are not stored in the TT (`Draw_Hits`), so a path-dependent score does not leak to other paths. Without the stalemate/dead-position part the first version sacrificed the queen in KQ v K near halfmove 100 (a bare K v K evaluated ~0, better than −300).
+- **Endgame test set** (`tests/endgame.adb`, native): `endgame [move_nodes] [max_plies] [depth_nodes] [case] [v]`; 10 positions (KQ v K ×2, KR v K ×2, K+P v K, Lucena, R+3P v 3P, R+2P v N+2P, R+P v N, and R v N as a draw control); prints the depth reached at a node budget and plays the position out at fixed nodes per move, reporting result and plies.
+- **Measured, endgame set** (200,000 nodes per move, at most 200 plies; depth at 1,000,000 nodes), v0.7 → v0.8:
+
+  | Case | depth | play |
+  |---|---|---|
+  | KQ v K | 9 → 7 | mate in 45 → mate in 73 plies |
+  | KR v K | 10 → 9 | 50-move draw → 50-move draw |
+  | K+P v K | 17 → 11 | mate in 35 → mate in 69 |
+  | Lucena | 11 → 10 | 50-move draw (127) → 50-move draw (155) |
+  | R+3P v 3P | 9 → 8 | mate in 55 → mate in 41 |
+  | R+2P v N+2P | 10 → 9 | mate in 51 → mate in 43 |
+  | R v N (draw control) | 10 → 9 | White **lost the rook**, draw by material at ply 20 → kept the rook, 50-move draw |
+  | KQ v K (2) | 10 → 7 | mate in 59 → 50-move draw |
+  | KR v K (2) | 10 → 9 | 50-move draw → mate in 89 |
+  | R+P v N | 10 → 9 | mate in 63 → mate in 65 |
+
+  Both versions convert 6 of 9 winning cases at this node count; v0.8 no longer drops the rook in R v N and wins one KR v K, but misses one KQ v K. Nominal depth is lower at the same nodes (no LMR in endgames, extensions, fewer TT stores after contempt draws). Middlegame bench (`tests/bench.adb`, 1M nodes): mean depth 7.875 → 7.5 (5 of 8 positions identical; 3 with a side ahead lose a ply from the TT rule).
+- **Head-to-head** (`node tools/h2h_wasm.js v08.wasm v07.wasm 20 201 100000`): v0.8 10 – v0.7 10 (+8 −8 =4); median depth 6 for both, mean 5.87 vs 6.23. One game lasted 599 plies (v0.8 won it).
+- **Time use, browser** (Chromium, 10-minute clocks, worker mode, both Auto, `tools`-style Playwright run, think = clock time per move): with the first hard-stop version (10 % margin, cumulative speed) seed 31337 ended `White resigns` at ply 122 with 116.7 s / 115.6 s left, longest thinks 19.8 s and 24.9 s, worst 6.0 % of the clock; seed 84026142 went 302 plies with 6.8 s / 12.1 s left, longest 22.0 s, but one think of 19.1 s at 203.8 s left (9.4 %, cap 10.2 s), and inside the reserve both sides played 0.2–0.5 s moves for the last ~30 moves. With the final version (20 % margin, slowest recent slice speed): seed 84026142 `White resigns` at ply 88, 194.7 s / 201.6 s left, longest 20.9 s / 17.3 s, worst 4.98 % / 4.81 %; seed 31337 `Black resigns` at ply 125, 126.6 s / 116.6 s left, longest 24.1 s / 20.0 s, worst 5.05 % / 4.98 % (0.26 s over the cap at most). v0.7 had seen 35 s and 42 s thinks.
+- Deviations / open: a very long game (150 moves a side) still ends up inside the 10 s reserve with sub-second moves — the 25-moves-left floor spends more early, as briefed; endgame conversion did not improve overall at fixed nodes (6/9 both), it changed which cases convert.
 

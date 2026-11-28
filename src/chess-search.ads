@@ -63,6 +63,14 @@ package Chess.Search is
    --  thread (keeps ticks short); a search in a worker has no cap.
    Default_Root_Limit : constant := 60_000;
 
+   --  v0.8 endgame search: at most this much non-pawn material (both sides,
+   --  Piece_Value units) at the root counts as an endgame.
+   Endgame_Material : constant := 1_500;
+   --  Material lead (centipawns) from which a side counts as ahead: draws by
+   --  repetition or the 50-move rule then score -Draw weight for it and
+   --  +Draw weight for the other side (contempt from the existing weight).
+   Ahead_Margin : constant := 100;
+
    type Search_State is record
       Active      : Boolean;
       Done        : Boolean;
@@ -94,6 +102,10 @@ package Chess.Search is
       Depth_Limit : Positive;
       TT_Hits     : Natural;
       Pruning     : Boolean;           --  null move, PVS and late-move reductions
+      Endgame     : Boolean;           --  low material at the root (v0.8)
+      Has_Ahead   : Boolean;           --  a side is a pawn or more up at the root
+      Ahead       : Color;             --  ... that side (draws score bad for it)
+      Draw_Hits   : Natural;           --  contempt draw scores returned (path-dependent)
       Null_Cuts   : Natural;
       History     : History_Table;
       TT          : TT_Table;

@@ -353,6 +353,7 @@ package body Chess.API is
    function Think_Budget return Integer_32 is (Integer_32 (Chess.Game.Think_Budget (G)));
 
    function Think_Target_Ms return Integer_32 is (Integer_32 (Chess.Game.Think_Target_Ms (G)));
+   function Think_Hard_Ms return Integer_32 is (Integer_32 (Chess.Game.Think_Hard_Ms (G)));
 
    function Encode (M : Move) return Integer_32 is
      (Integer_32 (M.From) + 128 * Integer_32 (M.To)

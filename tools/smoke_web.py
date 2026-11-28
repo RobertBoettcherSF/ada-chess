@@ -32,7 +32,7 @@ SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "test-shots")
 WASM = os.path.join(ROOT, "obj", "wasm", "chess.wasm")
 VIEWPORTS = [tuple(map(int, v.split("x"))) for v in os.environ.get("VIEWPORTS", "1280x800").split()]
 SEED_LINE = ["d4", "Nf6", "e3", "d5", "Nf3", "Qd6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
-FULL_SEED, FULL_RESULT, FULL_PLIES = 6, "1-0", 83          # node tools/selfplay_wasm.js 1 7 10 20000
+FULL_SEED, FULL_RESULT, FULL_PLIES = 6, "1-0", 87          # node tools/selfplay_wasm.js 1 7 10 20000
 FIXED = "&nodes=20000"
 REQUIRED = ["schema", "stamp", "seeds", "test_key", "expected", "replay",
             "state_hash", "events", "errors", "environment", "custom"]

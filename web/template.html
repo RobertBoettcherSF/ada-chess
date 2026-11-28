@@ -148,7 +148,7 @@ button { font: inherit; }
       <div class="body"><div id="moveBody"></div></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.7</div>
+      <div class="box raised name" id="engName">ada-chess 0.8</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
       <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
@@ -674,15 +674,23 @@ onmessage = async (e) => {
     a.ce_new_game(m.seed, m.base);
     for (const c of m.moves) if (!a.ce_play_code(c)) { postMessage({ type: "error", id: m.id, message: "replay failed" }); return; }
     const t0 = performance.now();
-    let done = a.ce_search_start(m.budget, m.limit);
+    let done = a.ce_search_start(m.budget, m.limit), pEl = 0, pNodes = 0, low = 0;
     while (!done) {
       await yieldNow();
       if (j.cancelled) return;
       done = a.ce_search_step(m.slice);
       const el = performance.now() - t0, nodes = a.ce_sr_nodes();
       if (m.timed && !done) {
+        // v0.8: re-plan after every slice from the speed so far; the hard
+        // limit keeps a 20 % margin, and past the hard time the next step
+        // stops at once (node limit = nodes now; last full depth is used).
+        // The hard limit uses the slowest recent speed (a slice of 20 ms or
+        // more), so a slower phase inside one root move cannot run past it.
         const nps = nodes / Math.max(el, 1);
-        a.ce_search_limits(clamp(nodes + Math.max(0, m.soft - el) * nps), clamp(nodes + Math.max(0, m.hard - el) * nps));
+        if (el - pEl >= 20) { const r = (nodes - pNodes) / (el - pEl); low = low ? Math.min(r, (low + r) / 2) : r; pEl = el; pNodes = nodes; }
+        const hnps = low ? Math.min(nps, low) : nps;
+        if (el >= m.hard) a.ce_search_limits(nodes, nodes);
+        else a.ce_search_limits(clamp(nodes + Math.max(0, m.soft - el) * nps), clamp(nodes + (m.hard - el) * 0.8 * hnps));
       }
       postMessage({ type: "progress", id: m.id, depth: a.ce_sr_depth(), nodes, best: text(a.ce_think_best()),
         reply: text(a.ce_think_reply()), score: a.ce_think_score() });
@@ -721,11 +729,11 @@ function driveWorker() {
   if (!pending || job) return;
   const moves = [];
   for (let p = 1; p <= ada.ce_plies(); p++) moves.push(ada.ce_move_code(p));
-  const budget = ada.ce_think_budget(), target = ada.ce_think_target_ms();
+  const budget = ada.ce_think_budget(), target = ada.ce_think_target_ms(), hard = ada.ce_think_hard_ms();
   const timed = FIXED_NODES === 0 && budget > 0;
   job = { id: ++jobId, progress: null };
   worker.postMessage({ type: "think", id: jobId, seed, base: BASE_MS, moves, budget,
-    limit: Math.min(2e9, 2 * budget), timed, soft: target, hard: 2 * target, slice: 20000 });
+    limit: Math.min(2e9, timed ? Math.floor(budget * hard / Math.max(1, target)) : 2 * budget), timed, soft: target, hard, slice: 10000 });
 }
 setInterval(() => {
   if (!ada) return;
@@ -883,8 +891,8 @@ function buildReport(expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.7", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.7" },
+    engine: { name: "ada-chess", version: "0.8", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.8" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },

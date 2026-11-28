@@ -189,7 +189,9 @@ begin
              "click e4 plays the move and starts the clock");
       --  Auto: random moves every 500 ms, the same for the same seed.
       for Run in 1 .. 2 loop
-         New_Game (G, 12345, 15_000);    --  inside the reserve: depth 2 only
+         New_Game (G, 12345, 15_000);
+         G.External := False;
+         G.Fixed_Nodes := 1;             --  1-node budget: depth 2 only, instant
          Toggle_Run (G);
          for K in 1 .. 20 loop
             Tick (G, 250, Changed);
@@ -218,6 +220,7 @@ begin
       Toggle_Run (G);
       Tick (G, 5_000, Changed);
       Check (not G.Running and then G.Plies = 10, "pause stops moves and clocks");
+      G.Fixed_Nodes := 0;
       --  Fitness choices.
       declare
          Index : Positive;
@@ -541,11 +544,91 @@ begin
          Check (V1 = Chess.Search.Mate_Value - 3 and then V2 = V1 and then B1 = B2,
                 "pruning: mate in 2 found with exact distance (rook vs bare king)");
       end;
+
+      --  v0.8: endgame flag, and progress pressure: White (a rook against a
+      --  knight) must not walk into a repetition, which now scores as a
+      --  loss of the Draw weight for the side ahead.
+      declare
+         P  : Position;
+         St : FEN_Status;
+         L  : Move_List;
+         U  : Undo_Info;
+         R  : Chess.Search.Ranked;
+         N  : Natural;
+         Line : constant array (1 .. 4) of Move :=
+           [(From => 16#00#, To => 16#10#, Kind => Quiet, Promo => Empty),     --  Ra2
+            (From => 16#43#, To => 16#53#, Kind => Quiet, Promo => Empty),     --  Kd6
+            (From => 16#10#, To => 16#00#, Kind => Quiet, Promo => Empty),     --  Ra1
+            (From => 16#53#, To => 16#43#, Kind => Quiet, Promo => Empty)];    --  Kd5
+         Ra2 : Natural := 0;
+         Endgame_Ok : Boolean;
+      begin
+         Set_FEN (Start_FEN, P, St);
+         Generate_Legal (P, L);
+         Keys (0) := P.Key;
+         Chess.Search.Start (S.all, P, L, Default_Weights, 0, 1_000, Depth_Limit => 2);
+         Endgame_Ok := not S.Endgame and then not S.Has_Ahead;
+         Set_FEN ("8/8/8/3k4/8/4n3/8/R3K3 w - - 0 1", P, St);
+         Keys (0) := P.Key;
+         for K in Line'Range loop
+            Make_Move (P, Line (K), U);
+            Keys (K) := P.Key;
+         end loop;
+         Generate_Legal (P, L);
+         for I in 1 .. L.Count loop
+            if L.Items (I).From = 16#00# and then L.Items (I).To = 16#10# then
+               Ra2 := I;
+            end if;
+         end loop;
+         Chess.Search.Start (S.all, P, L, Default_Weights, 4, Natural'Last / 4, Depth_Limit => 4);
+         Endgame_Ok := Endgame_Ok and then S.Endgame and then S.Has_Ahead and then S.Ahead = White;
+         Chess.Search.Set_Limits (S.all, Natural'Last / 4, Natural'Last, Natural'Last);
+         while not S.Done loop
+            Chess.Search.Step (S.all, Keys.all, Natural'Last / 4);
+         end loop;
+         Chess.Search.Ranking (S.all, R, N);
+         Put_Line ("     contempt: Ra2 (repeats) scores" & S.Best_Scores (Ra2)'Image
+                   & ", best scores" & S.Best_Scores (R (1))'Image);
+         Check (Endgame_Ok, "endgame flag and side ahead from root material (start: neither; R v N: both, White)");
+         Check (Ra2 > 0 and then R (1) /= Ra2
+                and then S.Best_Scores (Ra2) <= -(Default_Weights (Draw) / 100),
+                "progress: the side ahead scores a repetition as -Draw weight and avoids it");
+      end;
+
+      --  v0.8 time use: target <= 5 % of the clock, hard stop <= 5 %,
+      --  at least 25 moves assumed left, pacing shrinks inside the reserve.
+      declare
+         G2 : Game_State;
+         Ok : Boolean := True;
+      begin
+         New_Game (G2, 5, 600_000);
+         Ok := Think_Target_Ms (G2) = 590_000 / 40 / 2;          --  opening: half
+         for Move_No in 5 .. 150 loop
+            for Clock_S in 11 .. 600 loop
+               if Clock_S mod 7 = 0 then
+                  G2.Current.Fullmove := Move_No;
+                  G2.Clock (White) := Clock_S * 1_000;
+                  Ok := Ok and then Think_Target_Ms (G2) <= Clock_S * 1_000 / 20
+                    and then Think_Hard_Ms (G2) <= Clock_S * 1_000 / 20
+                    and then Think_Hard_Ms (G2) >= Think_Target_Ms (G2)
+                    and then Think_Target_Ms (G2) >= (Clock_S * 1_000 - Reserve_Ms) / 40 - 1;
+               end if;
+            end loop;
+         end loop;
+         G2.Current.Fullmove := 60;
+         G2.Clock (White) := 300_000;
+         Ok := Ok and then Think_Target_Ms (G2) = 290_000 / 25 and then Pace_Ms (G2) = 500;
+         G2.Clock (White) := 8_000;
+         Ok := Ok and then Think_Target_Ms (G2) = 0 and then Pace_Ms (G2) = 200;
+         Put_Line ("     time: move 60, 300 s left -> target" & Natural'Image (290_000 / 25) & " ms");
+         Check (Ok, "time: <= 5 % per think, >= 25 moves assumed left, hard >= target, pacing in the reserve");
+      end;
    end;
 
    --  Chess.API
    Chess.API.Init;
    Chess.API.New_Game (99, 15_000);
+   Chess.API.Set_Fixed_Nodes (1);      --  depth 2 only: the first tick moves
    Check (Chess.API.Piece_At (4) = Piece'Pos (W_King)
           and then Chess.API.Piece_At (16#74#) = Piece'Pos (B_King)
           and then Chess.API.Piece_At (8) = -1

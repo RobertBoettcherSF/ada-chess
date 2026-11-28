@@ -22,7 +22,12 @@ package Chess.Game is
    Max_Cands     : constant := 3;        --  candidates kept per Auto move
    Jitter_Percent : constant := 5;
    Reserve_Ms    : constant := 10_000;   --  never planned into a think
+   --  v0.8 time use: moves still to play are assumed to be 40 at the
+   --  start, one fewer per own move, never fewer than Min_Moves_Left; one
+   --  think never plans or runs past Max_Think_Pct % of the clock.
    Moves_To_Go   : constant := 40;
+   Min_Moves_Left : constant := 25;
+   Max_Think_Pct : constant := 5;
    Max_Target_Ms : constant := 60_000;
    --  Auto resigns after Resign_Moves own searches in a row scoring at
    --  most Resign_Score (centipawns; mate scores against included), unless
@@ -185,6 +190,12 @@ package Chess.Game is
    --  Planned think time for the side to move (from its clock), and the
    --  node budget (Target * Nodes_Per_Ms, or Fixed_Nodes when set).
    function Think_Target_Ms (G : Game_State) return Natural;
+   --  Hard stop for the think (the worker stops the search there):
+   --  1.5 x the target, at most Max_Think_Pct % of the clock.
+   function Think_Hard_Ms (G : Game_State) return Natural;
+   --  Minimum time between Auto moves: Auto_Interval, less inside the
+   --  reserve (clock / 40, at least 50 ms) so a long game cannot flag.
+   function Pace_Ms (G : Game_State) return Natural;
    function Think_Budget (G : Game_State) return Natural;
 
    --  The Auto choice for the side to move, searched to the end in one call
