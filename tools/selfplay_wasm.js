@@ -1,5 +1,6 @@
 // Self-play with the exact WebAssembly the page runs (Node 18+):
 //   node tools/selfplay_wasm.js [games] [first_seed] [base_minutes] [fixed_nodes] [verbose]
+// RESIGN=0 turns 'Auto resigns' off (same games up to where a side would resign).
 // Both sides Auto, 50 ms ticks as in the browser (simulated time), the
 // search on the same thread (the page's no-worker mode). With fixed_nodes
 // the games are the ones the page plays with ?seed=S&nodes=N.
@@ -11,13 +12,13 @@ const fixedNodes = Number(process.argv[5] || 0), verbose = !!process.argv[6];
 const bytes = fs.readFileSync(path.join(__dirname, "..", "obj", "wasm", "chess.wasm"));
 const mod = new WebAssembly.Module(bytes);
 const STATUS = ["ongoing", "white_mates", "black_mates", "stalemate", "white_flag_fall", "black_flag_fall",
-  "draw_threefold", "draw_fifty", "draw_fivefold", "draw_seventy_five", "draw_dead_position", "draw_flag_no_mate", "ply_limit"];
+  "draw_threefold", "draw_fifty", "draw_fivefold", "draw_seventy_five", "draw_dead_position", "draw_flag_no_mate", "ply_limit", "white_resigns", "black_resigns"];
 const RES = ["*", "1-0", "0-1", "1/2-1/2"];
 const byRes = {}, byStatus = {}, depths = {};
 let plies = 0, nodes = 0, moves = 0, t0 = Date.now(), maxTick = 0;
 for (let g = 0; g < games; g++) {
   const a = new WebAssembly.Instance(mod, { env: { __gnat_put_exception() { throw new Error("Ada exception"); } } }).exports;
-  a.ce_init(); a.ce_new_game(first + g, baseMs); a.ce_set_fixed_nodes(fixedNodes); a.ce_toggle_run();
+  a.ce_init(); a.ce_new_game(first + g, baseMs); a.ce_set_fixed_nodes(fixedNodes); if (process.env.RESIGN === "0") a.ce_set_auto_resign(0); a.ce_toggle_run();
   let ticks = 0;
   while (a.ce_status() === 0 && ticks < 2e6) {
     const s = Date.now(); a.ce_tick(50); maxTick = Math.max(maxTick, Date.now() - s); ticks++;

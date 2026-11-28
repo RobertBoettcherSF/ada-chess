@@ -77,6 +77,12 @@ package body Chess.Game is
       G.Search.Active := False;
       G.Search.Done := False;
       G.Search.Best_Depth := 0;
+      G.Auto_Resign := True;
+      G.Bad_Run := [others => 0];
+      G.Last_Scores := [others => [others => 0]];
+      G.Resign_N := 0;
+      G.Resign_Scores := [others => 0];
+      G.Resign_Auto := False;
       Generate_Legal (G.Current, G.Legal);
    end New_Game;
 
@@ -119,8 +125,70 @@ package body Chess.Game is
 
    procedure Play (G : in out Game_State; Index : Positive) is
    begin
+      G.Bad_Run (G.Current.Side) := 0;    --  a human move breaks an Auto run
       Play_With (G, Index, Human_Info);
    end Play;
+
+   ------------
+   -- Resign --
+   ------------
+
+   procedure Resign (G : in out Game_State; Side : Color; By_Auto : Boolean) is
+   begin
+      G.Status := (if Side = White then White_Resigns else Black_Resigns);
+      G.Resign_Auto := By_Auto;
+      if By_Auto then
+         G.Resign_N := Resign_Moves;
+         G.Resign_Scores := G.Last_Scores (Side);
+      else
+         G.Resign_N := 0;
+         G.Resign_Scores := [others => 0];
+      end if;
+      G.Running := False;
+      G.Search.Active := False;
+      G.Selected := -1;
+      G.Promo_To := -1;
+      G.View := G.Current;
+      G.View_Ply := G.Plies;
+   end Resign;
+
+   function Should_Resign (G : Game_State; Side : Color) return Boolean is
+     (G.Bad_Run (Side) >= Resign_Moves
+      and then Chess.Rules.Can_Mate (G.Current, Opponent (Side)));
+
+   --  Records an Auto search score for Side's move about to be played.
+   procedure Note_Score (G : in out Game_State; Side : Color; Score : Integer) is
+      W : Score_Window renames G.Last_Scores (Side);
+   begin
+      W (1 .. Resign_Moves - 1) := W (2 .. Resign_Moves);
+      W (Resign_Moves) := Score;
+      G.Bad_Run (Side) :=
+        (if Score <= Resign_Score then Natural'Min (G.Bad_Run (Side) + 1, Resign_Moves) else 0);
+   end Note_Score;
+
+   function Human_Resign_Side (G : Game_State) return Integer is
+   begin
+      if G.Status /= Ongoing or else (G.Auto (White) and then G.Auto (Black)) then
+         return -1;
+      elsif not G.Auto (White) and then not G.Auto (Black) then
+         return Color'Pos (G.Current.Side);
+      else
+         return (if G.Auto (White) then Color'Pos (Black) else Color'Pos (White));
+      end if;
+   end Human_Resign_Side;
+
+   procedure Resign_Human (G : in out Game_State) is
+      C : constant Integer := Human_Resign_Side (G);
+   begin
+      if C >= 0 then
+         Resign (G, Color'Val (C), By_Auto => False);
+      end if;
+   end Resign_Human;
+
+   procedure Set_Auto_Resign (G : in out Game_State; On : Boolean) is
+   begin
+      G.Auto_Resign := On;
+   end Set_Auto_Resign;
 
    ------------------
    -- Think_Budget --
@@ -368,7 +436,12 @@ package body Chess.Game is
          end if;
          if G.Search.Done and then G.Waited >= Auto_Interval then
             Finish_Think (G, Index, Info);
-            Play_With (G, Index, Info);
+            Note_Score (G, Side, Info.Score);
+            if G.Auto_Resign and then Should_Resign (G, Side) then
+               Resign (G, Side, By_Auto => True);    --  instead of the move
+            else
+               Play_With (G, Index, Info);
+            end if;
             Changed := True;
          end if;
       end if;

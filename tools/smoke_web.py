@@ -13,8 +13,10 @@ file served as application/wasm and as application/octet-stream.
 Game (seed 12345): Play runs fitness Auto moves with the expected seeded SAN
 line, the engine panel shows "x (1 of n)", pause stops moves and clocks and
 downloads one compact file per side, nav replays (view only), Play resumes;
-at 1280x800 also a human move by clicks and a full Auto game (seed 3) that
-ends 1-0 with the result in status and move list and two end-of-game files.
+at 1280x800 also a human move by clicks, the Resign button with its
+confirmation, the "Auto resigns" toggle, and a full Auto game (seed 6) that
+ends "Black resigns 1-0" (status, scoresheet, two end-of-game files with the
+resignation scores).
 """
 import functools
 import http.server
@@ -30,7 +32,7 @@ SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "test-shots")
 WASM = os.path.join(ROOT, "obj", "wasm", "chess.wasm")
 VIEWPORTS = [tuple(map(int, v.split("x"))) for v in os.environ.get("VIEWPORTS", "1280x800").split()]
 SEED_LINE = ["d4", "Nf6", "e3", "d5", "Nf3", "Qd6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
-FULL_SEED, FULL_RESULT, FULL_PLIES = 6, "1-0", 87          # node tools/selfplay_wasm.js 1 7 10 20000
+FULL_SEED, FULL_RESULT, FULL_PLIES = 6, "1-0", 83          # node tools/selfplay_wasm.js 1 7 10 20000
 FIXED = "&nodes=20000"
 REQUIRED = ["schema", "stamp", "seeds", "test_key", "expected", "replay",
             "state_hash", "events", "errors", "environment", "custom"]
@@ -154,6 +156,35 @@ def game_checks(page, checks, name, w, h, downloads, version):
         page.click('[data-sq="e4"]')
         page.wait_for_function("adaChess.plies() >= 2", timeout=30000)
         checks["human move e2-e4 by clicks, Black replies"] = tgt and page.evaluate("adaChess.sans()[0]") == "e4"
+        # v0.7: 'Auto resigns' toggle (on by default) and the Resign button with confirmation
+        on0 = page.is_checked("#autoR") and page.evaluate("adaChess.autoResign()") == 1
+        page.uncheck("#autoR")
+        off = page.evaluate("adaChess.autoResign()") == 0
+        page.check("#autoR")
+        checks["'Auto resigns' toggle: on by default, switches the Ada flag"] = (
+            on0 and off and page.evaluate("adaChess.autoResign()") == 1 and page.inner_text("label:has(#autoR)").strip() == "Auto resigns")
+        page.wait_for_function("adaChess.plies() >= 2 && !document.querySelector('#btnResign').disabled", timeout=30000)
+        page.click("#btnResign")
+        ask = page.inner_text("#rsAsk")
+        page.click("#rsNo")
+        still = page.evaluate("adaChess.status()") == 0
+        page.click("#btnResign")
+        before = len(downloads)
+        page.click("#rsYes")
+        page.wait_for_function("adaChess.status() === 13", timeout=5000)
+        page.wait_for_timeout(800)
+        new = downloads[before:]
+        why = []
+        for d in new:
+            j = json.load(open(d.path()))
+            why.append((j["custom"]["why"], j["custom"].get("resign", {}).get("by")))
+        checks["Resign button + confirm: 'White resigns', 0-1, files say white_resigns"] = (
+            ask == "Resign this game for White?" and still
+            and page.inner_text("#stText").startswith("0-1 White resigns")
+            and page.inner_text("#moveResult").strip() == "White resigns 0-1"
+            and len(new) == 2 and all(w == ("white_resigns", "human") for w in why)
+            and page.is_disabled("#btnResign"))
+        print("     resign:", ask, "|", page.inner_text("#moveResult"), why)
         page.check("#autoW")
         page.click("#btnNew")
         # full Auto game to a result (fixed nodes, so the game is known)
@@ -164,10 +195,18 @@ def game_checks(page, checks, name, w, h, downloads, version):
         page.wait_for_function("adaChess.result() > 0", timeout=400000)
         page.wait_for_timeout(1000)
         new = downloads[before:]
-        checks[f"full Auto game ends {FULL_RESULT} in {FULL_PLIES} plies"] = (
+        checks[f"full Auto game ends {FULL_RESULT} (Black resigns) in {FULL_PLIES} plies"] = (
             page.evaluate("adaChess.plies()") == FULL_PLIES
             and page.inner_text("#stText").startswith(FULL_RESULT)
-            and page.inner_text("#moveResult").strip() == FULL_RESULT)
+            and page.inner_text("#stText").startswith("1-0 Black resigns")
+            and page.inner_text("#moveResult").strip() == "Black resigns 1-0")
+        page.screenshot(path=os.path.join(SHOTS, f"{name}-{w}x{h}-resigns.png"))
+        files = [json.load(open(d.path()))["custom"] for d in new]
+        checks["Auto resignation: files record black_resigns + the 5 scores <= -700"] = (
+            len(files) == 2 and all(f["why"] == "black_resigns" and f["resign"]["by"] == "auto"
+                                    and len(f["resign"]["scores"]) == 5
+                                    and all(x <= -700 for x in f["resign"]["scores"]) for f in files))
+        print("     auto resign:", page.inner_text("#moveResult"), files[0]["resign"] if files else None)
         checks["game end downloads w + b side files"] = (
             len(new) == 2 and all(side_file_ok(d.path(), "b" if "-b-" in d.suggested_filename else "w", version)[0] for d in new))
         print("     end files:", [(d.suggested_filename, os.path.getsize(d.path())) for d in new])

@@ -80,6 +80,33 @@ package body Chess.API is
    function Version return Integer_32 is
      (Version_Major * 100 + Version_Minor);
 
+   procedure Set_Auto_Resign (On : Integer_32) is
+   begin
+      Chess.Game.Set_Auto_Resign (G, On /= 0);
+   end Set_Auto_Resign;
+
+   function Auto_Resign return Integer_32 is (if G.Auto_Resign then 1 else 0);
+
+   function Resign_Side return Integer_32 is
+     (Integer_32 (Chess.Game.Human_Resign_Side (G)));
+
+   function Resign return Integer_32 is
+   begin
+      if Chess.Game.Human_Resign_Side (G) < 0 then
+         return 0;
+      end if;
+      Chess.Game.Resign_Human (G);
+      return 1;
+   end Resign;
+
+   function Resign_Count return Integer_32 is (Integer_32 (G.Resign_N));
+
+   function Resign_Score (K : Integer_32) return Integer_32 is
+     (if K >= 1 and then K <= Integer_32 (G.Resign_N)
+      then Integer_32 (G.Resign_Scores (Positive (K))) else 0);
+
+   function Resign_By_Auto return Integer_32 is (if G.Resign_Auto then 1 else 0);
+
    procedure Set_Auto (Side : Integer_32; On : Integer_32) is
    begin
       Chess.Game.Set_Auto (G, (if Side = 0 then White else Black), On /= 0);

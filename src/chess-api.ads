@@ -47,6 +47,24 @@ package Chess.API is
    function Version return Integer_32        --  Major * 100 + Minor
      with Export, Convention => C, External_Name => "ce_version";
 
+   --  v0.7 resignation: Auto resign toggle (on after every New_Game), the
+   --  side a human may resign for (-1 none), resign it (1 done), and the
+   --  scores behind an Auto resignation (count, K-th oldest first, by Auto).
+   procedure Set_Auto_Resign (On : Integer_32)
+     with Export, Convention => C, External_Name => "ce_set_auto_resign";
+   function Auto_Resign return Integer_32
+     with Export, Convention => C, External_Name => "ce_auto_resign";
+   function Resign_Side return Integer_32
+     with Export, Convention => C, External_Name => "ce_resign_side";
+   function Resign return Integer_32
+     with Export, Convention => C, External_Name => "ce_resign";
+   function Resign_Count return Integer_32
+     with Export, Convention => C, External_Name => "ce_resign_count";
+   function Resign_Score (K : Integer_32) return Integer_32
+     with Export, Convention => C, External_Name => "ce_resign_score";
+   function Resign_By_Auto return Integer_32
+     with Export, Convention => C, External_Name => "ce_resign_auto";
+
    procedure Set_Auto (Side : Integer_32; On : Integer_32)
      with Export, Convention => C, External_Name => "ce_set_auto";
 

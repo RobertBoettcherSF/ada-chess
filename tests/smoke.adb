@@ -329,6 +329,101 @@ begin
       Tick (G, 1_500, Changed);
       Check (G.Status = White_Flag_Fall and then G.Clock (White) = 0 and then Changed
              and then Result_Of (G.Status) = Black_Wins, "flag fall: White loses on time");
+
+      --  v0.7 resignation. Black (Auto) is a queen and a rook down; White
+      --  (human here) walks its rook up the e-file, so no position repeats.
+      declare
+         procedure Load (FEN : String) is
+            P  : Position;
+            St : FEN_Status;
+         begin
+            Set_FEN (FEN, P, St);
+            G.Start := P;
+            G.Current := P;
+            G.View := P;
+            G.Keys (0) := P.Key;
+            Generate_Legal (P, G.Legal);
+         end Load;
+
+         Lost : constant String := "k7/ppp5/8/8/8/8/5PPP/3QR1K1 b - - 0 1";
+         Rook : constant array (1 .. 6) of Square :=
+           [16#04#, 16#14#, 16#24#, 16#34#, 16#44#, 16#54#];
+
+         --  Plays until Black has had Black_Moves turns or the game ended.
+         procedure Run (Black_Moves : Positive) is
+            Turns : Natural := 0;
+            Before : Natural;
+            I : Move_Count;
+         begin
+            Toggle_Run (G);
+            while G.Status = Ongoing and then Turns < Black_Moves loop
+               if G.Current.Side = Black then
+                  Turns := Turns + 1;
+                  Before := G.Plies;
+                  for K in 1 .. 200 loop
+                     Tick (G, 600, Changed);
+                     exit when G.Plies /= Before or else G.Status /= Ongoing;
+                  end loop;
+               else
+                  I := Find (G.Legal, Rook (G.Plies / 2 + 1), Rook (G.Plies / 2 + 2), Empty);
+                  exit when I = 0;
+                  Play (G, I);
+               end if;
+            end loop;
+         end Run;
+
+         function All_Bad return Boolean is
+           (for all K in 1 .. Resign_Moves => G.Resign_Scores (K) <= Resign_Score);
+      begin
+         New_Game (G, 3, 600_000);
+         G.External := False;
+         G.Fixed_Nodes := 20_000;
+         Set_Auto (G, White, False);
+         Load (Lost);
+         Run (10);
+         Put_Line ("     resign: status " & G.Status'Image & " after" & G.Plies'Image & " plies, scores"
+                   & G.Resign_Scores (1)'Image & G.Resign_Scores (2)'Image & G.Resign_Scores (3)'Image
+                   & G.Resign_Scores (4)'Image & G.Resign_Scores (5)'Image);
+         Check (G.Status = Black_Resigns and then Result_Of (G.Status) = White_Wins
+                and then G.Plies = 8 and then G.Resign_Auto and then G.Resign_N = Resign_Moves
+                and then All_Bad and then not G.Running,
+                "resign: Auto Black resigns on its 5th search <= -700 (4 moves played)");
+
+         New_Game (G, 3, 600_000);
+         G.External := False;
+         G.Fixed_Nodes := 20_000;
+         Set_Auto (G, White, False);
+         Set_Auto_Resign (G, False);
+         Load (Lost);
+         Run (6);
+         Check (G.Status = Ongoing and then G.Plies >= 11 and then G.Bad_Run (Black) = Resign_Moves,
+                "resign: Auto resigns off, Black keeps playing (6 bad moves)");
+
+         --  Opponent without mating material: never resign, even after a
+         --  full run of bad scores.
+         New_Game (G, 3, 600_000);
+         Load ("8/8/8/8/8/2k5/2p5/K7 b - - 0 1");
+         G.Bad_Run (Black) := Resign_Moves;
+         Check (not Should_Resign (G, Black), "resign: never when the opponent has a bare king");
+         Load ("8/8/8/8/8/2k5/2p5/K6R b - - 0 1");
+         Check (Should_Resign (G, Black), "resign: same run with a white rook does resign");
+         Load ("8/8/8/8/8/2k5/8/K5N1 b - - 0 1");
+         Check (not Should_Resign (G, Black), "resign: never against a lone knight (bare king side)");
+
+         --  Human resignation: the only human side, or the side to move.
+         New_Game (G, 3, 600_000);
+         Check (Human_Resign_Side (G) = -1, "resign: no human side, no resign button");
+         Set_Auto (G, Black, False);
+         Check (Human_Resign_Side (G) = 1, "resign: human Black may resign");
+         Resign_Human (G);
+         Check (G.Status = Black_Resigns and then not G.Resign_Auto and then G.Resign_N = 0
+                and then Result_Of (G.Status) = White_Wins and then Human_Resign_Side (G) = -1,
+                "resign: human Black resigns, 1-0");
+         New_Game (G, 3, 600_000);
+         Set_Auto (G, White, False);
+         Set_Auto (G, Black, False);
+         Check (Human_Resign_Side (G) = 0, "resign: two humans, side to move (White) may resign");
+      end;
    end;
 
    --  Transposition table: same best score and an equally good best move

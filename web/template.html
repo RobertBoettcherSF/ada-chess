@@ -61,8 +61,8 @@ button { font: inherit; }
 #bar { grid-column: 1 / span 2; display: flex; align-items: stretch; gap: 4px; padding: 2px; }
 #bar .cmd { display: flex; align-items: center; gap: 6px; padding: 2px 10px 2px 6px; font-size: 12px; font-weight: bold; cursor: pointer; }
 .cmd svg { width: 26px; height: 22px; }
-#autobar { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; padding: 4px 10px; }
-#autobar label { display: flex; align-items: center; gap: 4px; font-weight: bold; padding: 2px 8px; cursor: pointer; }
+#autobar { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 4px 8px; }
+#autobar label { display: flex; align-items: center; gap: 4px; font-weight: bold; padding: 2px 4px; cursor: pointer; white-space: nowrap; }
 #autobar .tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 #autobar .tools button { padding: 2px 8px; }
 .sq.sel { box-shadow: inset 0 0 0 3px #1050d0; }
@@ -86,8 +86,10 @@ button { font: inherit; }
 #moveBody .sheet td.mv:hover { background: #e8e4c8; }
 #moveBody .sheet td.mv.cur { background: #3a5fa8; color: #fff; font-weight: bold; }
 #moveBody .sheet tr.last td.no { color: #000; font-weight: bold; }
-#nav #btnClaim { width: auto; padding: 0 8px; font-size: 12px; margin-left: 8px; }
+#nav #btnClaim, #nav #btnResign { width: auto; padding: 0 8px; font-size: 12px; margin-left: 8px; }
+#nav #btnResign { margin-left: 4px; }
 #moveBody .res { display: block; font-weight: bold; margin: 6px 0 2px; text-align: center; }
+#moveBody .sheet td.resrow { text-align: center; font-weight: bold; background: #fff3b0; }
 #engLine .cands { font: 12px/1.4 "DejaVu Sans Mono", Consolas, monospace; color: #333; margin-top: 2px; }
 .promo { display: flex; gap: 8px; justify-content: center; }
 .promo button { width: 64px; height: 64px; font-size: 44px; line-height: 1; padding: 0; cursor: pointer; }
@@ -132,6 +134,7 @@ button { font: inherit; }
       <button id="navFwd" data-title="navFwd">&#9654;</button>
       <button id="navEnd" data-title="navEnd">&#9654;|</button>
       <button id="btnClaim" class="raised" data-t="claim" disabled></button>
+      <button id="btnResign" class="raised" data-t="resign" disabled></button>
     </div>
     <div id="status" class="sunken" aria-live="polite"><div id="stText"></div><div class="fen" id="stFen"></div></div>
   </div>
@@ -145,7 +148,7 @@ button { font: inherit; }
       <div class="body"><div id="moveBody"></div></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.6</div>
+      <div class="box raised name" id="engName">ada-chess 0.7</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
       <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
@@ -158,6 +161,7 @@ button { font: inherit; }
     <div id="autobar" class="sunken">
       <label><input type="checkbox" id="autoW" checked> <span data-t="autoWhite"></span></label>
       <label><input type="checkbox" id="autoB" checked> <span data-t="autoBlack"></span></label>
+      <label><input type="checkbox" id="autoR" checked> <span data-t="autoResign"></span></label>
       <span class="tools">
         <button class="raised" id="btnDebug" data-t="debug"></button>
         <button class="raised" id="btnSound" aria-pressed="false"></button>
@@ -184,6 +188,12 @@ button { font: inherit; }
       <button class="raised" data-k="1">&#9819;&#xFE0E;</button><button class="raised" data-k="2">&#9820;&#xFE0E;</button>
       <button class="raised" data-k="3">&#9821;&#xFE0E;</button><button class="raised" data-k="4">&#9822;&#xFE0E;</button></div>
       <div class="bt"><button class="raised" id="promoCancel" data-t="cancel"></button></div>
+    </div></div>
+</div>
+<div class="modal" id="mResign" role="dialog" aria-modal="true">
+  <div class="dlg raised"><div class="tt" data-t="resign"></div>
+    <div class="bd"><div id="rsAsk"></div>
+      <div class="bt"><button class="raised" id="rsNo" data-t="cancel"></button><button class="raised" id="rsYes" data-t="resign"></button></div>
     </div></div>
 </div>
 <div class="modal" id="mConfirm" role="dialog" aria-modal="true">
@@ -282,6 +292,15 @@ Object.assign(T.fr, { enginePending: "Coup l\u00e9gal al\u00e9atoire toutes les 
   paused: "en pause", random: "al\u00e9atoire", seed: "graine", noMoves: "Pas encore de coups. \u25b6 pour commencer." });
 
 // v0.3 strings
+// v0.7 strings: resignation
+Object.assign(T["en-GB"], { res13: "White resigns", res14: "Black resigns", resign: "Resign", autoResign: "Auto resigns",
+  resignAsk: "Resign this game for %1?" });
+Object.assign(T.de, { res13: "Wei\u00df gibt auf", res14: "Schwarz gibt auf", resign: "Aufgeben", autoResign: "Auto gibt auf",
+  resignAsk: "Diese Partie f\u00fcr %1 aufgeben?" });
+Object.assign(T.es, { res13: "Las blancas abandonan", res14: "Las negras abandonan", resign: "Abandonar", autoResign: "Auto abandona",
+  resignAsk: "\u00bfAbandonar esta partida con las %1?" });
+Object.assign(T.fr, { res13: "Les blancs abandonnent", res14: "Les noirs abandonnent", resign: "Abandonner", autoResign: "Auto abandonne",
+  resignAsk: "Abandonner cette partie pour les %1 ?" });
 const RES_SCORE = ["*", "1-0", "0-1", "\u00bd-\u00bd"];
 Object.assign(T["en-GB"], { enginePending: "Fitness v1: best 1-ply move every 0.5 s, mate in one always.",
   res1: "White mates", res2: "Black mates", res3: "Stalemate", res4: "White lost on time", res5: "Black lost on time",
@@ -324,7 +343,7 @@ let ada = null;
 let flipped = store.get("flipped", false);
 let soundOn = store.get("sound", true);
 let ended = false;
-const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true) };
+const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true), resign: store.get("autoResign", true) };
 const BASE_MS = 10 * 60 * 1000;
 const INC_MS = 0;   // no increment yet; the header shows "Limit: 10+5" when there is one
 // Header time limit: "Limit: 10 min", "Limit: 10+5" (minutes + seconds increment), "Limit: none".
@@ -378,6 +397,7 @@ function newGame() {
   ada.ce_new_game(seed, BASE_MS);
   ada.ce_set_auto(0, auto.white ? 1 : 0);
   ada.ce_set_auto(1, auto.black ? 1 : 0);
+  ada.ce_set_auto_resign(auto.resign ? 1 : 0);
   ada.ce_set_fixed_nodes(FIXED_NODES);
   event("new_game", { seed });
 }
@@ -430,7 +450,12 @@ function drawMoves() {
   const body = $("moveBody");
   body.textContent = "";
   const n = ada.ce_plies(), v = ada.ce_view_ply();
-  if (n === 0) { const e = document.createElement("span"); e.className = "empty"; e.textContent = tr("noMoves"); body.appendChild(e); return; }
+  if (n === 0) {
+    const e = document.createElement("span"), st = ada.ce_status();
+    if (st > 0) { e.className = "res"; e.id = "moveResult"; e.textContent = (st === 13 || st === 14 ? tr("res" + st) + " " : "") + RES_SCORE[ada.ce_result()]; }
+    else { e.className = "empty"; e.textContent = tr("noMoves"); }
+    body.appendChild(e); return;
+  }
   const rows = Math.ceil(n / 2), blocks = Math.ceil(rows / SHEET_ROWS);
   let cur = null, lastRow = null, pair = null;
   for (let b = 0; b < blocks; b++) {
@@ -456,10 +481,17 @@ function drawMoves() {
     }
     pair.appendChild(t);
   }
+  // Result as the row under the last move, as on a paper scoresheet
+  // (a resignation names the side: "Black resigns 1-0").
   const r = ada.ce_result();
   let res = null;
-  if (r > 0) { res = document.createElement("span"); res.className = "res"; res.id = "moveResult"; res.textContent = RES_SCORE[r]; body.appendChild(res); }
-  keepInView(body, cur || (v === n ? (res || lastRow) : null) || lastRow);
+  if (r > 0) {
+    const st = ada.ce_status();
+    const row = lastRow.parentNode.insertRow();
+    res = row.insertCell(); res.colSpan = 3; res.className = "resrow"; res.id = "moveResult";
+    res.textContent = (st === 13 || st === 14 ? tr("res" + st) + " " : "") + RES_SCORE[r];
+  }
+  keepInView(body, (v === n && res) || cur || lastRow);
 }
 // Scrolls only the scoresheet (not the page) so the row is visible.
 function keepInView(box, el) {
@@ -501,6 +533,7 @@ function drawStatus() {
   $("board").style.opacity = ended ? ".55" : "";
   const human = !(ada.ce_side_to_move() === 0 ? auto.white : auto.black);
   $("btnClaim").disabled = !(ada.ce_can_claim() && human && v === n && !ended);
+  $("btnResign").disabled = !(ada.ce_resign_side() >= 0 && !ended);
   drawEngine();
   if (ada.ce_pending_promo() >= 0 && !$("mPromo").classList.contains("show")) {
     const w = ada.ce_side_to_move() === 0;
@@ -732,6 +765,23 @@ $("navPlay").onclick = () => {
   ada.ce_toggle_run(); ended = false; event("play", { running: ada.ce_running() }); drawGame();
   if (was && !ada.ce_running()) saveSideFiles("pause");
 };
+$("btnResign").onclick = () => {
+  const side = ada.ce_resign_side();
+  if (side < 0) return;
+  click();
+  $("rsAsk").textContent = tr("resignAsk").replace("%1", tr(side ? "colBlack" : "colWhite"));
+  show("mResign", true); $("rsNo").focus();
+};
+$("rsNo").onclick = () => { click(); show("mResign", false); };
+$("rsYes").onclick = () => {
+  click(); show("mResign", false);
+  if (ada.ce_resign()) { event("resign", { status: ada.ce_status() }); afterChange(); }
+};
+$("autoR").checked = auto.resign;
+$("autoR").onchange = () => {
+  click(); auto.resign = $("autoR").checked; store.set("autoResign", auto.resign);
+  ada.ce_set_auto_resign(auto.resign ? 1 : 0); event("auto_resign", { on: auto.resign });
+};
 $("btnClaim").onclick = () => { click(); ada.ce_claim(); event("claim", { status: ada.ce_status() }); afterChange(); };
 document.querySelectorAll("#promoBtns button").forEach((b) => {
   b.onclick = () => { click(); show("mPromo", false); const was = ada.ce_running(); if (ada.ce_promote(Number(b.dataset.k))) { if (!was) lastTick = performance.now(); event("promote", { k: Number(b.dataset.k) }); } afterChange(); };
@@ -763,7 +813,8 @@ $("btnDebug").onclick = openReport;
 $("rpCancel").onclick = () => { click(); show("mReport", false); };
 $("rpExpected").oninput = () => { $("rpSave").disabled = $("rpExpected").value.trim() === ""; };
 const STATUS_NAMES = ["ongoing", "white_mates", "black_mates", "stalemate", "white_flag_fall", "black_flag_fall",
-  "draw_threefold", "draw_fifty", "draw_fivefold", "draw_seventy_five", "draw_dead_position", "draw_flag_no_mate", "ply_limit"];
+  "draw_threefold", "draw_fifty", "draw_fivefold", "draw_seventy_five", "draw_dead_position", "draw_flag_no_mate", "ply_limit",
+  "white_resigns", "black_resigns"];
 const TERM_KEYS = ["mat", "adv", "pcap", "cpawn", "ndev", "kpress", "kconf", "chk", "hmob", "hdev", "hang", "promo", "mate", "draw"];
 function hex32(x) { return (x >>> 0).toString(16).padStart(8, "0"); }
 function weights(side) { const w = []; for (let i = 0; i < ada.ce_term_count(); i++) w.push(ada.ce_weight(side, i)); return w; }
@@ -795,8 +846,18 @@ function sideFile(side, reason) {
       left: ada.ce_clock(side), W: weights(side), Wh: weightsHash(side), terms: TERM_KEYS,
       tot_ms: th.reduce((t, r) => t + r[1], 0), max_d: th.reduce((d, r) => Math.max(d, r.length > 5 ? r[5] : 0), 0),
       mode: engineMode === "worker" ? (FIXED_NODES ? "worker-nodes-" + FIXED_NODES : "worker-time") : (FIXED_NODES ? "page-nodes-" + FIXED_NODES : "page"),
-      th_fmt: "ply,think_ms,n_legal,san[,score,depth,nodes,top3 'san>reply score|..',terms]", th },
+      th_fmt: "ply,think_ms,n_legal,san[,score,depth,nodes,top3 'san>reply score|..',terms]", th,
+      ...resignInfo(st) },
   };
+}
+// Why a resigned game ended: who resigned, by Auto or by hand, and the own
+// search scores (oldest first) that triggered an Auto resignation.
+function resignInfo(st) {
+  if (st !== 13 && st !== 14) return {};
+  const scores = [];
+  for (let k = 1; k <= ada.ce_resign_count(); k++) scores.push(ada.ce_resign_score(k));
+  return { resign: { side: st === 13 ? "w" : "b", by: ada.ce_resign_auto() ? "auto" : "human", scores,
+    rule: "own search score <= -700 for 5 own moves in a row, opponent can mate", auto_resign_on: auto.resign } };
 }
 function download(name, text) {
   const blob = new Blob([text], { type: "application/json" });
@@ -822,8 +883,8 @@ function buildReport(expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.6", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.6" },
+    engine: { name: "ada-chess", version: "0.7", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.7" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },
@@ -871,7 +932,7 @@ $("rpSave").onclick = () => {
 document.addEventListener("keydown", (e) => {
   const inText = e.target && e.target.tagName === "TEXTAREA";
   if (e.key === "F9" || e.code === "F9") { e.preventDefault(); openReport(); }
-  else if (e.key === "Escape" || e.code === "Escape") { show("mReport", false); show("mConfirm", false); if ($("mPromo").classList.contains("show")) $("promoCancel").click(); }
+  else if (e.key === "Escape" || e.code === "Escape") { show("mReport", false); show("mConfirm", false); show("mResign", false); if ($("mPromo").classList.contains("show")) $("promoCancel").click(); }
   else if (!inText && (e.key === "ArrowLeft" || e.code === "ArrowLeft")) $("navBack").click();
   else if (!inText && (e.key === "ArrowRight" || e.code === "ArrowRight")) $("navFwd").click();
   else if (!inText && (e.key === "Home" || e.code === "Home")) $("navStart").click();
@@ -913,6 +974,7 @@ window.adaChess = {
   status: () => ada.ce_status(), sans: () => sanList(), seed: () => seed, clock: (s) => ada.ce_clock(s),
   result: () => ada.ce_result(), sideFile: (s) => sideFile(s, "smoke"), lastSideFiles: null,
   engineMode: () => engineMode, workerMoves: () => workerMoves,
+  autoResign: () => ada.ce_auto_resign(), resignSide: () => ada.ce_resign_side(),
 };
 (async () => {
   try {

@@ -24,6 +24,11 @@ package Chess.Game is
    Reserve_Ms    : constant := 10_000;   --  never planned into a think
    Moves_To_Go   : constant := 40;
    Max_Target_Ms : constant := 60_000;
+   --  Auto resigns after Resign_Moves own searches in a row scoring at
+   --  most Resign_Score (centipawns; mate scores against included), unless
+   --  the opponent cannot mate on material.
+   Resign_Score  : constant := -700;
+   Resign_Moves  : constant := 5;
 
    subtype Ply_Count is Natural range 0 .. Max_Plies;
    subtype Clock_Ms is Natural range 0 .. Max_Clock;
@@ -35,15 +40,16 @@ package Chess.Game is
       Draw_Threefold, Draw_Fifty,                 --  claimed
       Draw_Fivefold, Draw_Seventy_Five,           --  automatic
       Draw_Dead_Position, Draw_Flag_No_Mate,      --  flag fall, opponent cannot mate
-      Ply_Limit);
+      Ply_Limit,
+      White_Resigns, Black_Resigns);              --  0-1 / 1-0
 
    type Result_Kind is (None, White_Wins, Black_Wins, Drawn);
 
    function Result_Of (S : Status_Kind) return Result_Kind is
      (case S is
          when Ongoing => None,
-         when White_Mates | Black_Flag_Fall => White_Wins,
-         when Black_Mates | White_Flag_Fall => Black_Wins,
+         when White_Mates | Black_Flag_Fall | Black_Resigns => White_Wins,
+         when Black_Mates | White_Flag_Fall | White_Resigns => Black_Wins,
          when others => Drawn);
 
    type Nav_Command is (To_Start, Back, Forward, To_End);
@@ -75,6 +81,9 @@ package Chess.Game is
    type Clocks is array (Color) of Clock_Ms;
    type Auto_Flags is array (Color) of Boolean;
    type Side_Weights is array (Color) of Weight_Array;
+   type Score_Window is array (1 .. Resign_Moves) of Integer;   --  oldest first
+   type Side_Windows is array (Color) of Score_Window;
+   type Side_Counts is array (Color) of Natural;
 
    type Game_State is record
       Start    : Position;
@@ -100,6 +109,12 @@ package Chess.Game is
       Promo_To : Selection;          --  target waiting for a promotion choice
       External : Boolean;            --  a host worker searches (see Chess.API)
       Fixed_Nodes : Natural;         --  > 0: node budget per move (seeded replays)
+      Auto_Resign : Boolean;         --  Auto sides may resign (default on)
+      Bad_Run  : Side_Counts;        --  own Auto searches in a row <= Resign_Score
+      Last_Scores : Side_Windows;    --  last Resign_Moves own Auto search scores
+      Resign_N : Natural range 0 .. Resign_Moves;  --  scores behind a resignation
+      Resign_Scores : Score_Window;  --  (0 for a human resignation)
+      Resign_Auto : Boolean;
       Search   : Chess.Search.Search_State;   --  Auto think in progress
    end record;
 
@@ -116,6 +131,21 @@ package Chess.Game is
      with Pre => Is_Consistent (G), Post => Is_Consistent (G);
 
    procedure Set_Auto (G : in out Game_State; C : Color; On : Boolean);
+
+   procedure Set_Auto_Resign (G : in out Game_State; On : Boolean);
+
+   --  The side a human may resign for: the only human side, or the side
+   --  to move when both are human; none (-1) when the game is over or both
+   --  sides are Auto.
+   function Human_Resign_Side (G : Game_State) return Integer;
+
+   --  Resigns for Human_Resign_Side (nothing if none).
+   procedure Resign_Human (G : in out Game_State)
+     with Pre => Is_Consistent (G), Post => Is_Consistent (G);
+
+   --  The resignation rule on the last Resign_Moves scores (exposed for
+   --  the smoke test): Bad_Run reached Resign_Moves and Them can mate.
+   function Should_Resign (G : Game_State; Side : Color) return Boolean;
 
    procedure Tick (G : in out Game_State; Ms : Natural; Changed : out Boolean)
      with Pre => Is_Consistent (G), Post => Is_Consistent (G);
