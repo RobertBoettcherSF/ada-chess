@@ -150,7 +150,7 @@ button { font: inherit; }
       <div class="body"><div id="moveBody"></div></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.10</div>
+      <div class="box raised name" id="engName">ada-chess 0.11</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
       <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
@@ -922,8 +922,8 @@ function buildReport(expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.10", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.10" },
+    engine: { name: "ada-chess", version: "0.11", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.11" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },

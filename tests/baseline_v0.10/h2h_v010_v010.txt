@@ -1,0 +1,10 @@
+game 1 seed 401: A white, 1/2-1/2 in 296 plies
+game 2 seed 402: B white, 1-0 in 53 plies
+game 3 seed 403: A white, 1-0 in 93 plies
+game 4 seed 404: B white, 1-0 in 157 plies
+game 5 seed 405: A white, 0-1 in 50 plies
+game 6 seed 406: B white, 0-1 in 50 plies
+game 7 seed 407: A white, 1-0 in 75 plies
+game 8 seed 408: B white, 1-0 in 71 plies
+game 9 seed 409: A white, 1-0 in 111 plies
+game 10 seed 410: B white, 1-0 in 79 plies

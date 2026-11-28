@@ -38,7 +38,8 @@ for F in ../../src/chess.ads ../../src/chess-types.ads \
          ../../src/chess-zobrist.adb ../../src/chess-random.adb \
          ../../src/chess-board.adb ../../src/chess-movegen.adb \
          ../../src/chess-notation.adb ../../src/chess-rules.adb \
-        ../../src/chess-fitness.adb ../../src/chess-search.adb ../../src/chess-game.adb \
+         ../../src/chess-material.adb ../../src/chess-policy.adb \
+         ../../src/chess-fitness.adb ../../src/chess-search.adb ../../src/chess-game.adb \
          ../../src/chess-api.adb; do
   "$CC" $FLAGS -I../../src "$F"
 done

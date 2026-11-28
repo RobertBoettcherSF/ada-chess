@@ -4,6 +4,7 @@
 with Interfaces; use Interfaces;
 with Chess.Types; use Chess.Types;
 with Chess.Board; use Chess.Board;
+with Chess.Material;
 
 package Chess.Fitness is
 
@@ -48,7 +49,7 @@ package Chess.Fitness is
    Develop_Moves  : constant := 12;     --  queen/rook part: own moves 1 .. 12, a minor still home
    King_Walk_Material : constant := 1_300;  --  king part: opponent pieces (non-pawn) at least this
    --  v0.10 term conditions.
-   Progress_Lead  : constant := 100;    --  Progress: material lead from which the clock counts
+   Progress_Lead  : constant := Chess.Material.Ahead_Margin;  --  Progress: lead from which the clock counts
    Centre_Moves   : constant := 12;     --  King_Centre: d/e/f-file king counts after own move 12
 
    --  Default weights changed by up to +-Percent each, from the RNG state.
@@ -70,14 +71,27 @@ package Chess.Fitness is
       Repetitions    : Positive;     --  occurrences of the new position
    end record;
 
-   --  P is the position after the move (Them to move).
+   --  The one evaluation entry point. P is the position after the move
+   --  (Them to move). Values (T) = W (T) * Feature (T) / 100 and Score is
+   --  their sum; a drawn position gives only the Draw term.
    procedure Evaluate
      (P : Position; Ctx : Move_Context; W : Weight_Array;
       Values : out Term_Values; Score : out Integer);
 
-   function Piece_Value (K : Piece_Kind) return Natural is
-     (case K is
-         when Pawn => 100, when Knight => 320, when Bishop => 330,
-         when Rook => 500, when Queen => 900, when King => 0);
+   function Piece_Value (K : Piece_Kind) return Natural renames Chess.Material.Piece_Value;
+
+   --  v0.11: the move-only terms (pawn capture, check, promotion) as the
+   --  search adds them along the path; equal to their Evaluate values.
+   function Move_Bonus
+     (W : Weight_Array; Moved_Kind : Piece_Kind;
+      Was_Capture, Gives_Check, Was_Promotion : Boolean) return Integer is
+     ((if Moved_Kind = Pawn and then Was_Capture then W (Pawn_Capture) / 100 else 0)
+      + (if Gives_Check then W (Check) / 100 else 0)
+      + (if Was_Promotion then W (Promotion) / 100 else 0));
+
+   --  v0.11: a drawn position after the move (stalemate, threefold, the
+   --  50-move rule, insufficient material): Evaluate then scores only the
+   --  Draw term.
+   function Is_Draw (P : Position; Ctx : Move_Context) return Boolean;
 
 end Chess.Fitness;

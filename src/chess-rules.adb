@@ -74,4 +74,27 @@ package body Chess.Rules is
                   and then Rest (N, Opp, King) = 0);
    end Can_Mate;
 
+   function Is_Dead (P : Position) return Boolean is
+      Minors : array (Color) of Natural := [others => 0];
+   begin
+      if Insufficient_Material (P) then
+         return True;
+      end if;
+      --  No pawn, rook or queen and at most one minor piece each.
+      for Sq in Square loop
+         if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty then
+            case Kind_Of (P.Cells (Sq)) is
+               when Pawn | Rook | Queen => return False;
+               when Knight | Bishop =>
+                  Minors (Color_Of (P.Cells (Sq))) := Minors (Color_Of (P.Cells (Sq))) + 1;
+                  if Minors (Color_Of (P.Cells (Sq))) > 1 then
+                     return False;
+                  end if;
+               when King => null;
+            end case;
+         end if;
+      end loop;
+      return True;
+   end Is_Dead;
+
 end Chess.Rules;

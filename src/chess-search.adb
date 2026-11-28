@@ -48,23 +48,6 @@ package body Chess.Search is
       return Key;
    end Order_Key;
 
-   --  No enemy pawn ahead of a C pawn on Sq, on its file or the two next.
-   function Is_Passed (P : Position; Sq : Square; C : Color) return Boolean is
-      F    : constant File_Index := File_Of (Sq);
-      Them : constant Piece := Make_Piece (Opponent (C), Pawn);
-   begin
-      for R in Rank_Index loop
-         if (C = White and then R > Rank_Of (Sq)) or else (C = Black and then R < Rank_Of (Sq)) then
-            for DF in -1 .. 1 loop
-               if F + DF in File_Index and then P.Cells (Make_Square (F + DF, R)) = Them then
-                  return False;
-               end if;
-            end loop;
-         end if;
-      end loop;
-      return True;
-   end Is_Passed;
-
    --  Endgame pawn push of the side to move worth searching deeper: to its
    --  6th or 7th rank (v0.8), or a passed pawn to its 5th rank or beyond
    --  (v0.9: passed pawns and pawn races). Seventh_Only (quiescence): to
@@ -80,7 +63,7 @@ package body Chess.Search is
       if Own = 6 or else (not Seventh_Only and then Own = 5) then
          return True;
       end if;
-      return Own >= (if Seventh_Only then 5 else 4) and then Is_Passed (P, M.To, P.Side);
+      return Own >= (if Seventh_Only then 5 else 4) and then Chess.Material.Is_Passed (P, M.To, P.Side);
    end Pawn_To_Rank;
 
    --  Context passed below a null move (no piece moved, nothing taken).
@@ -105,53 +88,86 @@ package body Chess.Search is
        Capture   => M.Kind in Capture | En_Passant,
        Promotion => M.Promo /= Empty));
 
-   function Material_Lead (P : Position; C : Color) return Integer is
-      Diff : Integer := 0;
+   --  Stable insertion sort of Order (1 .. Count), highest Key first
+   --  (Key is indexed by move number). Root order and iteration re-order.
+   procedure Sort_Order (Order : in out Order_Array; Count : Move_Count; Key : Key_Array) is
    begin
-      for Sq in Square loop
-         if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty then
-            Diff := Diff + (if Color_Of (P.Cells (Sq)) = C then 1 else -1)
-                           * Piece_Value (Kind_Of (P.Cells (Sq)));
-         end if;
+      for I in 2 .. Count loop
+         declare
+            J : Natural := I;
+            X : constant Move_Count := Order (I);
+         begin
+            while J > 1 and then Key (Order (J - 1)) < Key (X) loop
+               Order (J) := Order (J - 1);
+               J := J - 1;
+            end loop;
+            Order (J) := X;
+         end;
       end loop;
-      return Diff;
-   end Material_Lead;
+   end Sort_Order;
 
-   function Non_Pawn_Material (P : Position) return Natural is
-      N : Natural := 0;
+   --  Divides every history entry by Div (0 clears the table).
+   procedure Scale_History (H : in out History_Table; Div : Natural) is
    begin
-      for Sq in Square loop
-         if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty
-           and then Kind_Of (P.Cells (Sq)) not in Pawn | King
-         then
-            N := N + Piece_Value (Kind_Of (P.Cells (Sq)));
-         end if;
+      for C in Color loop
+         for F in Square loop
+            for T in Square loop
+               H (C, F, T) := (if Div = 0 then 0 else H (C, F, T) / Div);
+            end loop;
+         end loop;
       end loop;
-      return N;
-   end Non_Pawn_Material;
+   end Scale_History;
 
-   function Is_Dead (P : Position) return Boolean is
-      Minors : array (Color) of Natural := [others => 0];
-   begin
-      if Chess.Rules.Insufficient_Material (P) then
-         return True;
-      end if;
-      --  No pawn, rook or queen and at most one minor piece each.
-      for Sq in Square loop
-         if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty then
-            case Kind_Of (P.Cells (Sq)) is
-               when Pawn | Rook | Queen => return False;
-               when Knight | Bishop =>
-                  Minors (Color_Of (P.Cells (Sq))) := Minors (Color_Of (P.Cells (Sq))) + 1;
-                  if Minors (Color_Of (P.Cells (Sq))) > 1 then
-                     return False;
-                  end if;
-               when King => null;
-            end case;
-         end if;
-      end loop;
-      return True;
-   end Is_Dead;
+   ------------------------------------------------------------------
+   --  Pruning, reduction and extension rules (v0.11: named predicates
+   --  with their bounds; behaviour as in v0.6 / v0.8 / v0.9).
+   ------------------------------------------------------------------
+
+   --  Null-move pruning may be tried (the caller then also needs the
+   --  static leaf value >= Beta): pruning on, main search, not right
+   --  after a null move, not in check, Depth >= Null_Min_Depth, Beta not a
+   --  mate score, and the side to move has a piece besides king and pawns
+   --  (zugzwang guard).
+   function Null_Move_Allowed
+     (S : Search_State; P : Position; Depth : Integer; Beta : Integer;
+      Can_Null, In_Chk : Boolean) return Boolean is
+     (S.Pruning and then Depth > 0 and then Can_Null and then not In_Chk
+      and then Depth >= Null_Min_Depth and then not Is_Mate_Score (Beta)
+      and then Has_Pieces (P, P.Side));
+
+   --  Null-move reduction: R = 2, 3 from Null_Deep_Depth.
+   function Null_Reduction (Depth : Integer) return Natural is
+     (if Depth >= Null_Deep_Depth then 3 else 2);
+
+   --  Late-move reduction (one ply) for the Searched-th move M (already
+   --  made in P_After): main search with pruning, Depth >= LMR_Min_Depth,
+   --  from move LMR_First_Move on, mover not in check, no endgame at the
+   --  root, not extended, ordered below the killers (so quiet, not the TT
+   --  move or a killer), not a capture or promotion, and not giving check.
+   function Late_Move_Reduction
+     (S : Search_State; Depth : Integer; Searched : Natural; In_Chk : Boolean;
+      Ext : Natural; Key : Integer; M : Move; P_After : Position) return Natural is
+     (if Depth >= LMR_Min_Depth and then Searched >= LMR_First_Move and then not In_Chk
+        and then not S.Endgame and then Ext = 0
+        and then Key < Killer_2_Key and then not Is_Noisy (M)
+        and then not In_Check (P_After, P_After.Side)
+      then 1 else 0);
+
+   --  Moves searched in quiescence (Depth <= 0, not in check): captures,
+   --  promotions, and in an endgame pushes to the 7th or passed pawns to
+   --  the 6th/7th. Everything is searched in the main search or in check.
+   function Searched_Here
+     (S : Search_State; P : Position; M : Move; Q_Search, In_Chk : Boolean) return Boolean is
+     (not Q_Search or else In_Chk or else Is_Noisy (M)
+      or else (S.Endgame and then Pawn_To_Rank (P, M, True)));
+
+   --  Endgame extension: one ply for a pawn push to the 6th/7th or a
+   --  passed pawn to the 5th or beyond, in the main search and below
+   --  Max_Ply - Extension_Ply_Margin.
+   function Extension
+     (S : Search_State; P : Position; M : Move; Q_Search : Boolean; Ply : Natural) return Natural is
+     (if S.Endgame and then not Q_Search and then Ply < Max_Ply - Extension_Ply_Margin
+        and then Pawn_To_Rank (P, M, False) then 1 else 0);
 
    -----------
    -- Start --
@@ -163,7 +179,7 @@ package body Chess.Search is
       Use_TT : Boolean := True; Depth_Limit : Positive := Max_Depth;
       Pruning : Boolean := True)
    is
-      Keys : array (1 .. Max_Moves) of Integer := [others => 0];
+      Keys : Key_Array := [others => 0];
       U    : Undo_Info;
       L    : Move_List;
    begin
@@ -187,29 +203,14 @@ package body Chess.Search is
       S.Pruning := Pruning;
       S.Draw_Hits := 0;
       declare
-         Non_Pawn : Natural := 0;
-         Diff     : constant Integer := Material_Lead (P, White);
+         Root_Sum : constant Chess.Material.Summary := Chess.Material.Summarise (P);
       begin
-         for Sq in Square loop
-            if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty
-              and then Kind_Of (P.Cells (Sq)) not in Pawn | King
-            then
-               Non_Pawn := Non_Pawn + Piece_Value (Kind_Of (P.Cells (Sq)));
-            end if;
-         end loop;
-         S.Non_Pawn := Non_Pawn;
-         S.Endgame := Non_Pawn <= Endgame_Material;
-         S.Has_Ahead := abs Diff >= Ahead_Margin;
-         S.Ahead := (if Diff > 0 then White else Black);
+         S.Endgame := Chess.Material.Is_Endgame (Root_Sum);
+         S.Has_Ahead := Chess.Material.Has_Ahead (Root_Sum);
+         S.Ahead := Chess.Material.Ahead_Side (Root_Sum);
       end;
       S.Null_Cuts := 0;
-      for C in Color loop
-         for F in Square loop
-            for T in Square loop
-               S.History (C, F, T) := 0;
-            end loop;
-         end loop;
-      end loop;
+      Scale_History (S.History, 0);
       if Use_TT then
          for I in S.TT'Range loop     --  a loop: no 1.5 MB temporary on the stack
             S.TT (I).Bound := Empty_Slot;
@@ -230,18 +231,7 @@ package body Chess.Search is
          Keys (I) := Order_Key (P, Legal.Items (I));
          S.Order (I) := I;
       end loop;
-      for I in 2 .. Legal.Count loop
-         declare
-            J : Natural := I;
-            X : constant Move_Count := S.Order (I);
-         begin
-            while J > 1 and then Keys (S.Order (J - 1)) < Keys (X) loop
-               S.Order (J) := S.Order (J - 1);
-               J := J - 1;
-            end loop;
-            S.Order (J) := X;
-         end;
-      end loop;
+      Sort_Order (S.Order, Legal.Count, Keys);
       --  Mate in one is always played.
       for I in 1 .. Legal.Count loop
          Make_Move (S.Root, Legal.Items (I), U);
@@ -352,7 +342,7 @@ package body Chess.Search is
          end Leaf;
 
          Last_MB : Integer;
-         Keys_O  : array (1 .. Max_Moves) of Integer;
+         Keys_O  : Key_Array;
          TT_Move : Move := No_Move;
          Has_TT_Move : Boolean := False;
          Done_M  : array (1 .. Max_Moves) of Boolean := [others => False];
@@ -379,7 +369,7 @@ package body Chess.Search is
          --  +Draw weight for the other side; never material or other terms.
          --  Stalemate and dead positions (only possible right after a
          --  capture) depend on the position only.
-         if L.Count = 0 or else (Last.Capture and then Is_Dead (P)) then
+         if L.Count = 0 or else (Last.Capture and then Chess.Rules.Is_Dead (P)) then
             return Draw_Value (P.Side);
          end if;
          Reps := Repetitions (P, Ply);
@@ -415,10 +405,7 @@ package body Chess.Search is
                end if;
             end;
          end if;
-         Last_MB :=
-           (if Last.Kind = Pawn and then Last.Capture then S.W (Pawn_Capture) / 100 else 0)
-           + (if In_Chk then S.W (Check) / 100 else 0)
-           + (if Last.Promotion then S.W (Promotion) / 100 else 0);
+         Last_MB := Move_Bonus (S.W, Last.Kind, Last.Capture, In_Chk, Last.Promotion);
          if Q_Search and then not In_Chk then
             Best_V := Leaf (Reps);
             if Best_V >= Beta or else Ply >= Max_Ply - 1 then
@@ -433,13 +420,12 @@ package body Chess.Search is
          --  Null-move pruning: if passing still fails high at reduced depth,
          --  so will a real move. Not in check, not after a null move, not
          --  near mate bounds, and never with only king and pawns (zugzwang).
-         if S.Pruning and then not Q_Search and then Can_Null and then not In_Chk
-           and then Depth >= 3 and then not Is_Mate_Score (Beta)
-           and then Has_Pieces (P, P.Side) and then Leaf (Reps) >= Beta
+         if Null_Move_Allowed (S, P, Depth, Beta, Can_Null, In_Chk)
+           and then Leaf (Reps) >= Beta
          then
             declare
                Saved : constant Position := P;
-               R_Null : constant Natural := (if Depth >= 7 then 3 else 2);
+               R_Null : constant Natural := Null_Reduction (Depth);
                V      : Integer;
                NR     : Move;
                NHas   : Boolean;
@@ -469,12 +455,12 @@ package body Chess.Search is
          for J in 1 .. L.Count loop
             Keys_O (J) := Order_Key (P, L.Items (J));
             if Has_TT_Move and then L.Items (J) = TT_Move then
-               Keys_O (J) := 30_000;
+               Keys_O (J) := TT_Move_Key;
             elsif Keys_O (J) = 0 then
                if L.Items (J) = S.Killers (Ply) (1) then
-                  Keys_O (J) := 5_000;
+                  Keys_O (J) := Killer_1_Key;
                elsif L.Items (J) = S.Killers (Ply) (2) then
-                  Keys_O (J) := 4_000;
+                  Keys_O (J) := Killer_2_Key;
                else
                   Keys_O (J) := S.History (P.Side, L.Items (J).From, L.Items (J).To);
                end if;
@@ -487,8 +473,7 @@ package body Chess.Search is
             begin
                for J in 1 .. L.Count loop
                   if not Done_M (J)
-                    and then (not Q_Search or else In_Chk or else Is_Noisy (L.Items (J))
-                              or else (S.Endgame and then Pawn_To_Rank (P, L.Items (J), True)))
+                    and then Searched_Here (S, P, L.Items (J), Q_Search, In_Chk)
                     and then (Pick = 0 or else Keys_O (J) > Keys_O (Pick))
                   then
                      Pick := J;
@@ -504,24 +489,14 @@ package body Chess.Search is
                   Has_R : Boolean;
                   V     : Integer;
                   Red   : Natural := 0;
-                  --  Endgame: one ply more for a pawn push to the 6th/7th.
-                  Ext   : constant Natural :=
-                    (if S.Endgame and then not Q_Search and then Ply < Max_Ply - 16
-                       and then Pawn_To_Rank (P, M, False) then 1 else 0);
+                  Ext   : constant Natural := Extension (S, P, M, Q_Search, Ply);
                   D1    : constant Integer := Depth - 1 + Ext;
                begin
                   Make_Move (P, M, U);
                   if S.Pruning and then not Q_Search and then Searched > 1 then
                      --  Principal variation search: later moves get a null
-                     --  window first; late quiet moves at depth 3+ are also
-                     --  reduced by one ply (not in or into check, not killers).
-                     if Depth >= 3 and then Searched > 3 and then not In_Chk
-                       and then not S.Endgame and then Ext = 0
-                       and then Keys_O (Pick) < 4_000 and then not Is_Noisy (M)
-                       and then not In_Check (P, P.Side)
-                     then
-                        Red := 1;
-                     end if;
+                     --  window first; late quiet moves may be reduced.
+                     Red := Late_Move_Reduction (S, Depth, Searched, In_Chk, Ext, Keys_O (Pick), M, P);
                      V := -Node (P, D1 - Red, -Alpha - 1, -Alpha, Ply + 1,
                                  Last_MB - Bonus, Info, R, Has_R);
                      if not Aborted and then V > Alpha and then Red > 0 then
@@ -586,20 +561,14 @@ package body Chess.Search is
       procedure Finish_Iteration is
          Best   : Integer := -Infinity;
          Iter   : constant Natural := S.Nodes - S.Iter_Start;
-         Key    : array (1 .. Max_Moves) of Integer;
+         Key    : Key_Array;
       begin
          S.Best_Depth := S.Depth;
          S.Best_Scores := S.Scores;
          S.Best_Exact := S.Exact;
          S.Best_Replies := S.Replies;
          S.Best_Has_Reply := S.Has_Reply;
-         for C in Color loop                --  age the history
-            for F in Square loop
-               for T in Square loop
-                  S.History (C, F, T) := S.History (C, F, T) / 2;
-               end loop;
-            end loop;
-         end loop;
+         Scale_History (S.History, 2);      --  age the history
          for I in 1 .. S.Legal.Count loop
             Key (I) := (if S.Exact (I) then S.Scores (I) else -Infinity + S.Scores (I) / 4);
             if S.Exact (I) then
@@ -607,18 +576,7 @@ package body Chess.Search is
             end if;
          end loop;
          --  Next iteration searches the best moves first (stable sort).
-         for I in 2 .. S.Legal.Count loop
-            declare
-               J : Natural := I;
-               X : constant Move_Count := S.Order (I);
-            begin
-               while J > 1 and then Key (S.Order (J - 1)) < Key (X) loop
-                  S.Order (J) := S.Order (J - 1);
-                  J := J - 1;
-               end loop;
-               S.Order (J) := X;
-            end;
-         end loop;
+         Sort_Order (S.Order, S.Legal.Count, Key);
          if S.Depth >= S.Depth_Limit or else S.Legal.Count = 1
            or else Is_Mate_Score (Best)
            or else S.Nodes + 3 * Iter > S.Budget
@@ -685,7 +643,7 @@ package body Chess.Search is
                Alpha := (if N_Exact >= Max_Cands then Third - 1 else -Infinity);
                S.Path (0) := S.Root.Key;
                Move_Nodes := 0;
-               Ext := (if S.Endgame and then Pawn_To_Rank (S.Root, M, False) then 1 else 0);
+               Ext := Extension (S, S.Root, M, Q_Search => False, Ply => 0);
                Make_Move (S.Root, M, U);
                V := -Node (S.Root, S.Depth - 1 + Ext, -Infinity, -Alpha, 1, 0, Info, R, Has_R);
                Unmake_Move (S.Root, M, U);

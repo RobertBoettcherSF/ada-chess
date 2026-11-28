@@ -13,4 +13,8 @@ package Chess.Rules is
    --  fall: the flagged side's opponent must be able to mate to win.
    function Can_Mate (P : Position; C : Color) return Boolean;
 
+   --  A draw by material for the search: Insufficient_Material, and also
+   --  no pawn, rook or queen with at most one minor piece per side.
+   function Is_Dead (P : Position) return Boolean;
+
 end Chess.Rules;

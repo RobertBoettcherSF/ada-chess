@@ -1,5 +1,6 @@
 with Chess.Random;
 with Chess.Rules;
+with Chess.Material;
 
 package body Chess.Game is
 
@@ -155,8 +156,7 @@ package body Chess.Game is
    end Resign;
 
    function Should_Resign (G : Game_State; Side : Color) return Boolean is
-     (G.Bad_Run (Side) >= Resign_Moves
-      and then Chess.Rules.Can_Mate (G.Current, Opponent (Side)));
+     (Chess.Policy.Should_Resign (G.Bad_Run (Side), Chess.Rules.Can_Mate (G.Current, Opponent (Side))));
 
    --  Records an Auto search score for Side's move about to be played.
    procedure Note_Score (G : in out Game_State; Side : Color; Score : Integer) is
@@ -164,8 +164,7 @@ package body Chess.Game is
    begin
       W (1 .. Resign_Moves - 1) := W (2 .. Resign_Moves);
       W (Resign_Moves) := Score;
-      G.Bad_Run (Side) :=
-        (if Score <= Resign_Score then Natural'Min (G.Bad_Run (Side) + 1, Resign_Moves) else 0);
+      G.Bad_Run (Side) := Chess.Policy.Next_Bad_Run (G.Bad_Run (Side), Score);
    end Note_Score;
 
    function Human_Resign_Side (G : Game_State) return Integer is
@@ -209,59 +208,26 @@ package body Chess.Game is
    -- Think_Budget --
    ------------------
 
-   function Think_Cap_Ms (G : Game_State) return Natural is
-     (Natural'Min (G.Clock (G.Current.Side) / 100 * Max_Think_Pct, Max_Target_Ms));
+   --  The inputs of the time rules for the side to move.
+   function Think_Facts (G : Game_State) return Chess.Policy.Think_Input is
+     ((Clock_Ms => G.Clock (G.Current.Side),
+       Fullmove => G.Current.Fullmove,
+       Critical => In_Check (G.Current, G.Current.Side)
+                   or else (G.Plies > 0 and then G.Moves (G.Plies).Kind in Capture | En_Passant),
+       Endgame  => Chess.Material.Is_Endgame (Chess.Material.Summarise (G.Current)),
+       Debug    => G.Debug));
 
    function Think_Target_Ms (G : Game_State) return Natural is
-      C      : constant Natural := G.Clock (G.Current.Side);
-      Avail  : constant Natural := (if C > Reserve_Ms then C - Reserve_Ms else 0);
-      Own_Moves : constant Natural := G.Current.Fullmove - 1;
-      Left   : constant Positive :=
-        Natural'Max (Natural'Max (Min_Moves_Left, Moves_To_Go - Natural'Min (Own_Moves, Moves_To_Go)),
-                     Own_Moves * Long_Game_Pct / 100);
-      Target : Natural := Avail / Left;
-      Critical : constant Boolean :=
-        In_Check (G.Current, G.Current.Side)
-        or else (G.Plies > 0 and then G.Moves (G.Plies).Kind in Capture | En_Passant);
-   begin
-      if G.Debug then
-         return Debug_Think_Ms;
-      end if;
-      if Critical
-        or else (C > Endgame_Clock_Ms
-                 and then Chess.Search.Non_Pawn_Material (G.Current) <= Chess.Search.Endgame_Material)
-      then
-         Target := Target * 2;          --  tactics, or a simplified endgame: think longer
-      elsif G.Current.Fullmove <= 4 then
-         Target := Target / 2;          --  opening: shorter
-      end if;
-      if Avail >= Min_Think_Ms * Floor_Moves then
-         Target := Natural'Max (Target, Min_Think_Ms);
-      end if;
-      return Natural'Min (Target, Think_Cap_Ms (G));
-   end Think_Target_Ms;
+     (Chess.Policy.Think_Target_Ms (Think_Facts (G)));
 
    function Think_Hard_Ms (G : Game_State) return Natural is
-     (if G.Debug then Debug_Think_Ms
-      else Natural'Min (Think_Target_Ms (G) * 3 / 2, Think_Cap_Ms (G)));
+     (Chess.Policy.Think_Hard_Ms (Think_Facts (G)));
 
    function Pace_Ms (G : Game_State) return Natural is
-      C : constant Natural := G.Clock (G.Current.Side);
-      P : constant Natural := (if C > Reserve_Ms then Auto_Interval else Natural'Max (50, C / 40));
-   begin
-      return (if G.Debug then Natural'Min (P, Debug_Think_Ms) else P);
-   end Pace_Ms;
+     (Chess.Policy.Pace_Ms (G.Clock (G.Current.Side), G.Debug));
 
    function Think_Budget (G : Game_State) return Natural is
-      Target : constant Natural := Think_Target_Ms (G);
-   begin
-      if G.Fixed_Nodes > 0 then
-         --  Fixed-nodes mode (seeded replays): the clock only matters
-         --  inside the reserve, where the search stops at depth 2.
-         return (if Target = 0 then 0 else G.Fixed_Nodes);
-      end if;
-      return Target * Chess.Search.Nodes_Per_Ms;
-   end Think_Budget;
+     (Chess.Policy.Think_Budget (Think_Target_Ms (G), G.Fixed_Nodes, Chess.Search.Nodes_Per_Ms));
 
    procedure Start_Think (G : in out Game_State) is
    begin
@@ -405,8 +371,8 @@ package body Chess.Game is
       and then (G.Current.Halfmove >= 100 or else Repetitions (G) >= 3));
 
    function Auto_Claims (G : Game_State) return Boolean is
-     (Can_Claim (G)
-      and then Chess.Search.Material_Lead (G.Current, G.Current.Side) < Chess.Search.Ahead_Margin);
+     (Chess.Policy.Auto_Claims
+        (Can_Claim (G), Chess.Material.Is_Ahead (Chess.Material.Summarise (G.Current), G.Current.Side)));
 
    procedure Claim_Draw (G : in out Game_State) is
    begin

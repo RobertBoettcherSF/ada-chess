@@ -10,44 +10,23 @@ with Chess.Movegen; use Chess.Movegen;
 with Chess.Notation; use Chess.Notation;
 with Chess.Fitness; use Chess.Fitness;
 with Chess.Search;
+with Chess.Policy;
 
 package Chess.Game is
 
    --  Far above any game the 75-move and fivefold rules allow in practice;
    --  Ply_Limit is a safety stop only.
    Max_Plies     : constant := Chess.Search.Max_History;
-   Auto_Interval : constant := 500;      --  ms between Auto moves
    Max_Tick      : constant := 10_000;   --  longest elapsed time per tick
    Max_Clock     : constant := 99 * 60 * 1_000;
    Max_Cands     : constant := 3;        --  candidates kept per Auto move
    Jitter_Percent : constant := 5;
-   Reserve_Ms    : constant := 10_000;   --  never planned into a think
-   --  v0.9 time use: moves still to play are assumed to be Moves_To_Go at
-   --  the start, one fewer per own move, never fewer than Min_Moves_Left,
-   --  and in long games at least Long_Game_Pct % of the own moves played
-   --  so far (a game at move 100 plans for 75 more). A think gets at least
-   --  Min_Think_Ms while the usable clock covers Floor_Moves of them. One
-   --  think never plans or runs past Max_Think_Pct % of the clock.
-   Moves_To_Go   : constant := 60;
-   Min_Moves_Left : constant := 40;
-   Long_Game_Pct : constant := 75;
-   Min_Think_Ms  : constant := 1_000;
-   Floor_Moves   : constant := 30;
-   Max_Think_Pct : constant := 5;
-   --  v0.10: in a simplified endgame (non-pawn material of both sides at
-   --  most Chess.Search.Endgame_Material) with more than Endgame_Clock_Ms
-   --  left, a think may use twice the normal allocation (not on top of the
-   --  critical-position doubling; the 5 % cap and the reserve still hold).
-   Endgame_Clock_Ms : constant := 60_000;
-   Max_Target_Ms : constant := 60_000;
-   --  v0.9 Debug: a fixed short think (and pause) per Auto move whatever
-   --  the clock says.
-   Debug_Think_Ms : constant := 100;
-   --  Auto resigns after Resign_Moves own searches in a row scoring at
-   --  most Resign_Score (centipawns; mate scores against included), unless
-   --  the opponent cannot mate on material.
-   Resign_Score  : constant := -700;
-   Resign_Moves  : constant := 5;
+   --  Time, pace and resignation constants live in Chess.Policy (v0.11).
+   Auto_Interval  : constant := Chess.Policy.Auto_Interval;
+   Reserve_Ms     : constant := Chess.Policy.Reserve_Ms;
+   Debug_Think_Ms : constant := Chess.Policy.Debug_Think_Ms;
+   Resign_Score   : constant := Chess.Policy.Resign_Score;
+   Resign_Moves   : constant := Chess.Policy.Resign_Moves;
 
    subtype Ply_Count is Natural range 0 .. Max_Plies;
    subtype Clock_Ms is Natural range 0 .. Max_Clock;
@@ -193,7 +172,7 @@ package Chess.Game is
    function Can_Claim (G : Game_State) return Boolean;
 
    --  v0.9: an Auto side claims an available draw unless it is ahead on
-   --  material by Chess.Search.Ahead_Margin or more (then it plays on).
+   --  material by Chess.Material.Ahead_Margin or more (then it plays on).
    function Auto_Claims (G : Game_State) return Boolean;
 
    procedure Claim_Draw (G : in out Game_State)

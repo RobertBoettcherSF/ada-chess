@@ -15,6 +15,7 @@ with Chess.Types; use Chess.Types;
 with Chess.Board; use Chess.Board;
 with Chess.Movegen; use Chess.Movegen;
 with Chess.Fitness; use Chess.Fitness;
+with Chess.Material;
 
 package Chess.Search is
 
@@ -36,6 +37,7 @@ package Chess.Search is
    type Flag_Array is array (1 .. Max_Moves) of Boolean;
    type Reply_Array is array (1 .. Max_Moves) of Move;
    type Order_Array is array (1 .. Max_Moves) of Move_Count;
+   type Key_Array is array (1 .. Max_Moves) of Integer;     --  move-ordering keys
    type Path_Keys is array (0 .. Max_Ply) of Unsigned_64;
    type Killer_Pair is array (1 .. 2) of Move;
    type Killer_Table is array (0 .. Max_Ply) of Killer_Pair;
@@ -43,6 +45,22 @@ package Chess.Search is
    --  History heuristic: per side, from-square and to-square (0x88 indices)
    --  of quiet moves that caused a cutoff; saturating, halved per iteration.
    Max_History_Key : constant := 3_999;   --  stays below the killer keys
+
+   --  Move-ordering keys: TT move, then captures/promotions (MVV-LVA, from
+   --  9_000 up), killers, then quiet moves by history (0 .. Max_History_Key).
+   TT_Move_Key  : constant := 30_000;
+   Killer_1_Key : constant := 5_000;
+   Killer_2_Key : constant := 4_000;
+
+   --  Pruning bounds (v0.6): null move from depth Null_Min_Depth (R = 3
+   --  from Null_Deep_Depth), late-move reductions from depth LMR_Min_Depth
+   --  for the LMR_First_Move-th move on. Endgame extensions stop
+   --  Extension_Ply_Margin plies below Max_Ply.
+   Null_Min_Depth       : constant := 3;
+   Null_Deep_Depth      : constant := 7;
+   LMR_Min_Depth        : constant := 3;
+   LMR_First_Move       : constant := 4;
+   Extension_Ply_Margin : constant := 16;
    type History_Table is array (Color, Square, Square) of Natural;
 
    --  Transposition table: Zobrist key -> depth, bound, score, best move.
@@ -65,12 +83,12 @@ package Chess.Search is
 
    --  v0.8 endgame search: at most this much non-pawn material (both sides,
    --  Piece_Value units) at the root counts as an endgame.
-   Endgame_Material : constant := 2_000;   --  v0.9: was 1_500 (R+B v R now counts)
+   Endgame_Material : constant := Chess.Material.Endgame_Material;   --  v0.9: was 1_500
    --  Material lead (centipawns) from which a side counts as ahead: every
    --  draw in the tree (stalemate, repetition, 50-move rule, dead position)
    --  then scores -Draw weight for it and +Draw weight for the other side
    --  (contempt from the existing weight); with nobody ahead a draw is 0.
-   Ahead_Margin : constant := 100;
+   Ahead_Margin : constant := Chess.Material.Ahead_Margin;
 
    type Search_State is record
       Active      : Boolean;
@@ -104,7 +122,6 @@ package Chess.Search is
       TT_Hits     : Natural;
       Pruning     : Boolean;           --  null move, PVS and late-move reductions
       Endgame     : Boolean;           --  low material at the root (v0.8)
-      Non_Pawn    : Natural;           --  non-pawn material of both sides at the root
       Has_Ahead   : Boolean;           --  a side is a pawn or more up at the root
       Ahead       : Color;             --  ... that side (draws score bad for it)
       Draw_Hits   : Natural;           --  contempt draw scores returned (path-dependent)
@@ -143,16 +160,6 @@ package Chess.Search is
    type Ranked is array (1 .. Max_Moves) of Move_Count;
    procedure Ranking (S : Search_State; R : out Ranked; Count : out Move_Count)
      with Pre => S.Best_Depth > 0;
-
-   --  C's material minus the opponent's (Piece_Value units).
-   function Material_Lead (P : Position; C : Color) return Integer;
-
-   --  Non-pawn material of both sides together (kings excluded).
-   function Non_Pawn_Material (P : Position) return Natural;
-
-   --  A draw by material: FIDE dead positions (Chess.Rules), and also no
-   --  pawn, rook or queen with at most one minor piece per side.
-   function Is_Dead (P : Position) return Boolean;
 
    --  Planning rate (nodes per ms of think time) for budgets and slices.
    Nodes_Per_Ms : constant := 200;   --  conservative for WebAssembly in a browser
