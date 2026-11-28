@@ -78,6 +78,8 @@ package body Chess.Game is
       G.Search.Done := False;
       G.Search.Best_Depth := 0;
       G.Auto_Resign := True;
+      G.Debug := False;
+      G.End_Taken := False;
       G.Bad_Run := [others => 0];
       G.Last_Scores := [others => [others => 0]];
       G.Resign_N := 0;
@@ -190,6 +192,19 @@ package body Chess.Game is
       G.Auto_Resign := On;
    end Set_Auto_Resign;
 
+   procedure Set_Debug (G : in out Game_State; On : Boolean) is
+   begin
+      G.Debug := On;
+   end Set_Debug;
+
+   procedure Take_End (G : in out Game_State; Due : out Boolean) is
+   begin
+      Due := G.Status /= Ongoing and then not G.End_Taken;
+      if Due then
+         G.End_Taken := True;
+      end if;
+   end Take_End;
+
    ------------------
    -- Think_Budget --
    ------------------
@@ -202,27 +217,36 @@ package body Chess.Game is
       Avail  : constant Natural := (if C > Reserve_Ms then C - Reserve_Ms else 0);
       Own_Moves : constant Natural := G.Current.Fullmove - 1;
       Left   : constant Positive :=
-        Natural'Max (Min_Moves_Left, Moves_To_Go - Natural'Min (Own_Moves, Moves_To_Go));
+        Natural'Max (Natural'Max (Min_Moves_Left, Moves_To_Go - Natural'Min (Own_Moves, Moves_To_Go)),
+                     Own_Moves * Long_Game_Pct / 100);
       Target : Natural := Avail / Left;
       Critical : constant Boolean :=
         In_Check (G.Current, G.Current.Side)
         or else (G.Plies > 0 and then G.Moves (G.Plies).Kind in Capture | En_Passant);
    begin
+      if G.Debug then
+         return Debug_Think_Ms;
+      end if;
       if Critical then
          Target := Target * 2;          --  tactics: think longer
       elsif G.Current.Fullmove <= 4 then
          Target := Target / 2;          --  opening: shorter
       end if;
+      if Avail >= Min_Think_Ms * Floor_Moves then
+         Target := Natural'Max (Target, Min_Think_Ms);
+      end if;
       return Natural'Min (Target, Think_Cap_Ms (G));
    end Think_Target_Ms;
 
    function Think_Hard_Ms (G : Game_State) return Natural is
-     (Natural'Min (Think_Target_Ms (G) * 3 / 2, Think_Cap_Ms (G)));
+     (if G.Debug then Debug_Think_Ms
+      else Natural'Min (Think_Target_Ms (G) * 3 / 2, Think_Cap_Ms (G)));
 
    function Pace_Ms (G : Game_State) return Natural is
       C : constant Natural := G.Clock (G.Current.Side);
+      P : constant Natural := (if C > Reserve_Ms then Auto_Interval else Natural'Max (50, C / 40));
    begin
-      return (if C > Reserve_Ms then Auto_Interval else Natural'Max (50, C / 40));
+      return (if G.Debug then Natural'Min (P, Debug_Think_Ms) else P);
    end Pace_Ms;
 
    function Think_Budget (G : Game_State) return Natural is
@@ -377,6 +401,10 @@ package body Chess.Game is
      (G.Status = Ongoing
       and then (G.Current.Halfmove >= 100 or else Repetitions (G) >= 3));
 
+   function Auto_Claims (G : Game_State) return Boolean is
+     (Can_Claim (G)
+      and then Chess.Search.Material_Lead (G.Current, G.Current.Side) < Chess.Search.Ahead_Margin);
+
    procedure Claim_Draw (G : in out Game_State) is
    begin
       if Can_Claim (G) then
@@ -416,7 +444,7 @@ package body Chess.Game is
       G.Clock (Side) := G.Clock (Side) - Elapsed;
       if G.Auto (Side) and then G.Plies < Max_Plies and then G.Legal.Count > 0 then
          G.Waited := Natural'Min (G.Waited + Elapsed, Max_Tick);
-         if Can_Claim (G) then
+         if Auto_Claims (G) then
             if G.Waited >= Pace_Ms (G) then
                Claim_Draw (G);
                Changed := True;

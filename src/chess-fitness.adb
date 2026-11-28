@@ -106,6 +106,8 @@ package body Chess.Fitness is
       F    : Term_Values := [others => 0];
       Ours, Theirs : Attack_Map;
       Mat  : Integer := 0;
+      NP   : array (Color) of Natural := [others => 0];    --  non-pawn material
+      Home_Minors : array (Color) of Natural := [others => 0];
    begin
       Attacks (P, Us, Ours);
       Attacks (P, Them, Theirs);
@@ -119,6 +121,9 @@ package body Chess.Fitness is
                  (if C = White then Rank_Of (S) - 1 else 6 - Rank_Of (S));
             begin
                Mat := Mat + Sign * Piece_Value (K);
+               if K not in Pawn | King then
+                  NP (C) := NP (C) + Piece_Value (K);
+               end if;
                if K = Pawn then
                   F (Pawn_Advance) := F (Pawn_Advance) + Sign * Adv;
                end if;
@@ -138,6 +143,7 @@ package body Chess.Fitness is
                  and then File_Of (S) in 1 | 2 | 5 | 6
                then
                   F (Hinder_Develop) := F (Hinder_Develop) - Sign;   --  theirs at home minus ours
+                  Home_Minors (C) := Home_Minors (C) + 1;
                end if;
                --  Our piece en prise (pawns are exempt: the pawn-honour rule).
                if C = Us and then K not in Pawn | King and then Theirs (S).Count > 0 then
@@ -171,17 +177,93 @@ package body Chess.Fitness is
             end if;
          end loop;
       end;
+      --  v0.9 Mop_Up: a side far ahead against few pieces drives the
+      --  enemy king to the edge (3 per step from the centre) and brings
+      --  its own king near (14 minus the king distance); ours minus theirs.
+      declare
+         function Centre_Dist (Sq : Square) return Natural is
+           (Natural'Max (3 - File_Of (Sq), File_Of (Sq) - 4)
+            + Natural'Max (3 - Rank_Of (Sq), Rank_Of (Sq) - 4));
+         function Mop (C : Color) return Integer is
+            O    : constant Color := Opponent (C);
+            Lead : constant Integer := (if C = Us then Mat else -Mat);
+            KC   : constant Square := P.Kings (C);
+            KO   : constant Square := P.Kings (O);
+         begin
+            if Lead >= Mop_Lead and then NP (O) <= Mop_Their_Max and then NP (C) >= Mop_Own_Min then
+               return 3 * Centre_Dist (KO)
+                 + 14 - (abs (File_Of (KC) - File_Of (KO)) + abs (Rank_Of (KC) - Rank_Of (KO)));
+            end if;
+            return 0;
+         end Mop;
+      begin
+         F (Mop_Up) := Mop (Us) - Mop (Them);
+      end;
+      --  v0.9 Develop_Order: pawns and minors first. One unit each for a
+      --  queen or rook off its home square in the first Develop_Moves own
+      --  moves while a minor is still at home (a castled rook is home), and
+      --  for a king off e1/castled squares (a1, b1, c1, g1, h1) while the
+      --  opponent has King_Walk_Material in pieces; theirs minus ours.
+      declare
+         function Violations (C : Color) return Natural is
+            Back : constant Rank_Index := (if C = White then 0 else 7);
+            KS   : constant Square := P.Kings (C);
+            N    : Natural := 0;
+            Castled_K : constant Boolean := Rank_Of (KS) = Back and then File_Of (KS) >= 6;
+            Castled_Q : constant Boolean := Rank_Of (KS) = Back and then File_Of (KS) <= 2;
+         begin
+            if Ctx.Own_Move_No <= Develop_Moves and then Home_Minors (C) > 0 then
+               for Sq in Square loop
+                  if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty
+                    and then Color_Of (P.Cells (Sq)) = C
+                  then
+                     case Kind_Of (P.Cells (Sq)) is
+                        when Queen =>
+                           if Sq /= Make_Square (3, Back) then
+                              N := N + 1;
+                           end if;
+                        when Rook =>
+                           if not (Rank_Of (Sq) = Back
+                                   and then (File_Of (Sq) in 0 | 7
+                                             or else (File_Of (Sq) = 5 and then Castled_K)
+                                             or else (File_Of (Sq) = 3 and then Castled_Q)))
+                           then
+                              N := N + 1;
+                           end if;
+                        when others => null;
+                     end case;
+                  end if;
+               end loop;
+            end if;
+            if NP (Opponent (C)) >= King_Walk_Material
+              and then not (Rank_Of (KS) = Back and then File_Of (KS) in 0 | 1 | 2 | 4 | 6 | 7)
+            then
+               N := N + 1;
+            end if;
+            return N;
+         end Violations;
+      begin
+         F (Develop_Order) := Violations (Them) - Violations (Us);
+      end;
       F (King_Confinement) := 8 - Natural'Min (Ctx.King_Replies, 8);
       F (Check) := (if Ctx.Gives_Check then 1 else 0);
       F (Hinder_Mobility) := -Ctx.Replies;
       F (Promotion) := (if Ctx.Was_Promotion then 1 else 0);
       F (Mate) := (if Ctx.Replies = 0 and then Ctx.Gives_Check then 1 else 0);
       if (Ctx.Replies = 0 and then not Ctx.Gives_Check)      --  stalemate
-        or else Ctx.Repetitions >= 3
-        or else P.Halfmove >= 100
-        or else Chess.Rules.Insufficient_Material (P)
+        or else (Ctx.Replies > 0
+                 and then (Ctx.Repetitions >= 3
+                           or else P.Halfmove >= 100
+                           or else Chess.Rules.Insufficient_Material (P)))
       then
-         F (Draw) := (if Mat >= 0 then -1 else 1);
+         --  v0.9: a draw is only a draw: no material or other terms, and
+         --  the sign is symmetric (bad for the side a pawn or more ahead,
+         --  good for the side behind, 0 when level).
+         Values := [others => 0];
+         Values (Draw) := (if Mat >= 100 then -W (Draw) / 100
+                           elsif Mat <= -100 then W (Draw) / 100 else 0);
+         Score := Values (Draw);
+         return;
       end if;
       Score := 0;
       for T in Term loop

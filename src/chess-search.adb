@@ -48,17 +48,39 @@ package body Chess.Search is
       return Key;
    end Order_Key;
 
-   --  Pawn move of the side to move to its 6th or 7th rank (v0.8).
+   --  No enemy pawn ahead of a C pawn on Sq, on its file or the two next.
+   function Is_Passed (P : Position; Sq : Square; C : Color) return Boolean is
+      F    : constant File_Index := File_Of (Sq);
+      Them : constant Piece := Make_Piece (Opponent (C), Pawn);
+   begin
+      for R in Rank_Index loop
+         if (C = White and then R > Rank_Of (Sq)) or else (C = Black and then R < Rank_Of (Sq)) then
+            for DF in -1 .. 1 loop
+               if F + DF in File_Index and then P.Cells (Make_Square (F + DF, R)) = Them then
+                  return False;
+               end if;
+            end loop;
+         end if;
+      end loop;
+      return True;
+   end Is_Passed;
+
+   --  Endgame pawn push of the side to move worth searching deeper: to its
+   --  6th or 7th rank (v0.8), or a passed pawn to its 5th rank or beyond
+   --  (v0.9: passed pawns and pawn races). Seventh_Only (quiescence): to
+   --  the 7th, or a passed pawn to the 6th or 7th.
    function Pawn_To_Rank (P : Position; M : Move; Seventh_Only : Boolean) return Boolean is
-      R : constant Rank_Index := Rank_Of (M.To);
+      R   : constant Rank_Index := Rank_Of (M.To);
+      Own : Rank_Index;                    --  rank from the mover's side, 0 .. 7
    begin
       if P.Cells (M.From) = Empty or else Kind_Of (P.Cells (M.From)) /= Pawn then
          return False;
-      elsif P.Side = White then
-         return R = 6 or else (not Seventh_Only and then R = 5);
-      else
-         return R = 1 or else (not Seventh_Only and then R = 2);
       end if;
+      Own := (if P.Side = White then R else 7 - R);
+      if Own = 6 or else (not Seventh_Only and then Own = 5) then
+         return True;
+      end if;
+      return Own >= (if Seventh_Only then 5 else 4) and then Is_Passed (P, M.To, P.Side);
    end Pawn_To_Rank;
 
    --  Context passed below a null move (no piece moved, nothing taken).
@@ -82,6 +104,41 @@ package body Chess.Search is
      ((Kind      => Kind_Of (P.Cells (M.From)),
        Capture   => M.Kind in Capture | En_Passant,
        Promotion => M.Promo /= Empty));
+
+   function Material_Lead (P : Position; C : Color) return Integer is
+      Diff : Integer := 0;
+   begin
+      for Sq in Square loop
+         if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty then
+            Diff := Diff + (if Color_Of (P.Cells (Sq)) = C then 1 else -1)
+                           * Piece_Value (Kind_Of (P.Cells (Sq)));
+         end if;
+      end loop;
+      return Diff;
+   end Material_Lead;
+
+   function Is_Dead (P : Position) return Boolean is
+      Minors : array (Color) of Natural := [others => 0];
+   begin
+      if Chess.Rules.Insufficient_Material (P) then
+         return True;
+      end if;
+      --  No pawn, rook or queen and at most one minor piece each.
+      for Sq in Square loop
+         if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty then
+            case Kind_Of (P.Cells (Sq)) is
+               when Pawn | Rook | Queen => return False;
+               when Knight | Bishop =>
+                  Minors (Color_Of (P.Cells (Sq))) := Minors (Color_Of (P.Cells (Sq))) + 1;
+                  if Minors (Color_Of (P.Cells (Sq))) > 1 then
+                     return False;
+                  end if;
+               when King => null;
+            end case;
+         end if;
+      end loop;
+      return True;
+   end Is_Dead;
 
    -----------
    -- Start --
@@ -118,21 +175,16 @@ package body Chess.Search is
       S.Draw_Hits := 0;
       declare
          Non_Pawn : Natural := 0;
-         Diff     : Integer := 0;
+         Diff     : constant Integer := Material_Lead (P, White);
       begin
          for Sq in Square loop
-            if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty then
-               declare
-                  K : constant Piece_Kind := Kind_Of (P.Cells (Sq));
-                  V : constant Natural := Piece_Value (K);
-               begin
-                  if K not in Pawn | King then
-                     Non_Pawn := Non_Pawn + V;
-                  end if;
-                  Diff := Diff + (if Color_Of (P.Cells (Sq)) = White then V else -V);
-               end;
+            if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty
+              and then Kind_Of (P.Cells (Sq)) not in Pawn | King
+            then
+               Non_Pawn := Non_Pawn + Piece_Value (Kind_Of (P.Cells (Sq)));
             end if;
          end loop;
+         S.Non_Pawn := Non_Pawn;
          S.Endgame := Non_Pawn <= Endgame_Material;
          S.Has_Ahead := abs Diff >= Ahead_Margin;
          S.Ahead := (if Diff > 0 then White else Black);
@@ -246,6 +298,11 @@ package body Chess.Search is
          return Reps;
       end Repetitions;
 
+      function Draw_Value (To_Move : Color) return Integer is
+        (if not S.Has_Ahead then 0
+         elsif To_Move = S.Ahead then -(S.W (Draw) / 100)
+         else S.W (Draw) / 100);
+
       function Node
         (P : in out Position; Depth : Integer; Alpha_In, Beta : Integer;
          Ply : Natural; Bonus : Integer; Last : Last_Move;
@@ -304,28 +361,20 @@ package body Chess.Search is
          if L.Count = 0 and then In_Chk then
             return -(Mate_Value - Ply);
          end if;
+         --  v0.9: every draw scores the same, from the root's view: 0 when
+         --  nobody is ahead there, else -Draw weight for the side ahead and
+         --  +Draw weight for the other side; never material or other terms.
+         --  Stalemate and dead positions (only possible right after a
+         --  capture) depend on the position only.
+         if L.Count = 0 or else (Last.Capture and then Is_Dead (P)) then
+            return Draw_Value (P.Side);
+         end if;
          Reps := Repetitions (P, Ply);
-         --  With a side ahead at the root every draw scores the same: a
-         --  stalemate, a dead position (only possible right after a
-         --  capture), a repetition or the 50-move rule.
-         if S.Has_Ahead and then
-           (L.Count = 0
-            or else (P.Halfmove = 0 and then Chess.Rules.Insufficient_Material (P)))
-         then
-            S.Draw_Hits := S.Draw_Hits + 1;
-            return (if P.Side = S.Ahead then -(S.W (Draw) / 100) else S.W (Draw) / 100);
-         end if;
-         if L.Count = 0 then
-            return Leaf (1);
-         end if;
          if Reps >= 2 or else P.Halfmove >= 100 then
-            --  A repetition or the 50-move rule counts as a draw in search;
-            --  with a side ahead at the root it is bad for that side.
-            if S.Has_Ahead then
-               S.Draw_Hits := S.Draw_Hits + 1;
-               return (if P.Side = S.Ahead then -(S.W (Draw) / 100) else S.W (Draw) / 100);
-            end if;
-            return Leaf (3);
+            --  A repetition (the opponent can claim the third one) or the
+            --  50-move rule depends on the path: no TT store above it.
+            S.Draw_Hits := S.Draw_Hits + 1;
+            return Draw_Value (P.Side);
          end if;
          --  Transposition table (main search only).
          if S.Use_TT and then not Q_Search then

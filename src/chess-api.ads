@@ -54,6 +54,15 @@ package Chess.API is
      with Export, Convention => C, External_Name => "ce_set_auto_resign";
    function Auto_Resign return Integer_32
      with Export, Convention => C, External_Name => "ce_auto_resign";
+   --  v0.9 Debug toggle (off after every New_Game): a fixed short think
+   --  per Auto move whatever the clock says.
+   procedure Set_Debug (On : Integer_32)
+     with Export, Convention => C, External_Name => "ce_set_debug";
+   function Debug return Integer_32
+     with Export, Convention => C, External_Name => "ce_debug";
+   --  v0.9: 1 exactly once after the game ended (write the end files).
+   function Take_End return Integer_32
+     with Export, Convention => C, External_Name => "ce_take_end";
    function Resign_Side return Integer_32
      with Export, Convention => C, External_Name => "ce_resign_side";
    function Resign return Integer_32

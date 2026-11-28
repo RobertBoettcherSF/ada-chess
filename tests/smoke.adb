@@ -595,33 +595,364 @@ begin
                 "progress: the side ahead scores a repetition as -Draw weight and avoids it");
       end;
 
-      --  v0.8 time use: target <= 5 % of the clock, hard stop <= 5 %,
-      --  at least 25 moves assumed left, pacing shrinks inside the reserve.
+      --  v0.9: every way a game ends hands the end to the host exactly
+      --  once (the page writes both side files then); New_Game re-arms it.
+      declare
+         type Game_Access is access Game_State;
+         G4P : constant Game_Access := new Game_State;
+         G4  : Game_State renames G4P.all;
+         Ok  : Boolean := True;
+         Changed : Boolean;
+         Kinds : Natural := 0;
+
+         procedure Load (FEN : String) is
+            Pz : Position;
+         begin
+            New_Game (G4, 11, 600_000);
+            Set_Auto (G4, White, False);
+            Set_Auto (G4, Black, False);
+            if FEN /= "" then
+               Set_FEN (FEN, Pz, St);
+               G4.Start := Pz;
+               G4.Current := Pz;
+               G4.View := Pz;
+               G4.Keys (0) := Pz.Key;
+               G4.Turn_Clock := G4.Clock (Pz.Side);
+               Generate_Legal (Pz, G4.Legal);
+            end if;
+         end Load;
+
+         procedure Move (From, To : Square) is
+         begin
+            Play (G4, Find (G4.Legal, From, To, Empty));
+         end Move;
+
+         procedure Expect_End (Want : Status_Kind) is
+            D1, D2 : Boolean;
+         begin
+            Take_End (G4, D1);
+            Take_End (G4, D2);
+            if G4.Status = Want and then D1 and then not D2 then
+               Kinds := Kinds + 1;
+            else
+               Put_Line ("     end hand-over failed for " & Want'Image & ": status "
+                         & G4.Status'Image & D1'Image & D2'Image);
+               Ok := False;
+            end if;
+         end Expect_End;
+
+         procedure Not_Yet is
+            D : Boolean;
+         begin
+            Take_End (G4, D);
+            Ok := Ok and then not D;
+         end Not_Yet;
+      begin
+         Load ("");                                       --  fool's mate
+         Ok := Play_Line (G4, "f3 e5 g4");
+         Not_Yet;
+         Ok := Ok and then Play_Line (G4, "Qh4#");
+         Expect_End (Black_Mates);
+         Load ("7k/8/6K1/5Q2/8/8/8/8 w - - 0 1");          --  Qf7 stalemate
+         Move (16#45#, 16#65#);
+         Expect_End (Stalemate);
+         Load ("");                                       --  threefold, claimed
+         Ok := Ok and then Play_Line (G4, "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8");
+         Not_Yet;
+         Claim_Draw (G4);
+         Expect_End (Draw_Threefold);
+         Load ("4k3/r7/8/8/8/8/7R/4K3 w - - 99 80");       --  fifty moves, claimed
+         Move (16#04#, 16#03#);
+         Claim_Draw (G4);
+         Expect_End (Draw_Fifty);
+         Load ("1R6/2K5/8/8/8/8/8/1r2k3 b - - 0 148");    --  148...Rxb8 149.Kxb8
+         Move (16#01#, 16#71#);
+         Not_Yet;
+         Move (16#62#, 16#71#);
+         Expect_End (Draw_Dead_Position);
+         Load ("");                                       --  fivefold (automatic)
+         Ok := Ok and then Play_Line (G4, "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8");
+         Expect_End (Draw_Fivefold);
+         Load ("");                                       --  human resigns
+         Resign_Human (G4);
+         Expect_End (White_Resigns);
+         New_Game (G4, 1, 1_000);                         --  flag fall
+         Set_Auto (G4, White, False);
+         Toggle_Run (G4);
+         Tick (G4, 1_500, Changed);
+         Expect_End (White_Flag_Fall);
+         New_Game (G4, 1, 1_000);
+         Not_Yet;
+         Put_Line ("     game ends handed over once:" & Kinds'Image & " of 8 kinds");
+         Check (Ok and then Kinds = 8,
+                "game end: mate, stalemate, threefold, fifty, dead position, fivefold, resign, flag each hand over once");
+      end;
+
+      --  v0.9 terms: Mop_Up and Develop_Order (position after Us moved).
+      declare
+         function Term_Of (FEN : String; T : Term) return Integer is
+            P  : Position;
+            St : FEN_Status;
+            L  : Move_List;
+            V  : Term_Values;
+            Sc : Integer;
+            Us : Color;
+         begin
+            Set_FEN (FEN, P, St);
+            Generate_Legal (P, L);
+            Us := Opponent (P.Side);
+            Evaluate (P, (Us => Us, Moved_Kind => King, Was_Capture => False, Was_Promotion => False,
+                          Own_Move_No => (if Us = White then P.Fullmove else Integer'Max (1, P.Fullmove - 1)),
+                          Replies => L.Count, King_Replies => 0,
+                          Gives_Check => In_Check (P, P.Side), Repetitions => 1),
+                      Default_Weights, V, Sc);
+            return V (T);
+         end Term_Of;
+         Edge   : constant Integer := Term_Of ("k7/8/2K5/8/8/8/8/R7 b - - 0 60", Mop_Up);
+         Centre : constant Integer := Term_Of ("8/8/8/3k4/8/8/8/R3K3 b - - 0 60", Mop_Up);
+         Level  : constant Integer := Term_Of ("k7/8/2K5/8/8/8/8/R6r b - - 0 60", Mop_Up);
+         Behind : constant Integer := Term_Of ("k7/8/2K5/8/8/8/8/R7 w - - 0 60", Mop_Up);
+         K_Walk : constant Integer := Term_Of ("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPPKPPP/RNBQ1BNR b kq - 1 2", Develop_Order);
+         N_Out  : constant Integer := Term_Of ("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2", Develop_Order);
+         Q_Out  : constant Integer := Term_Of ("rnbqkbnr/pppp1ppp/8/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 1 2", Develop_Order);
+         Kf8    : constant Integer := Term_Of ("rnbq1bnr/pppp1kpp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQ - 2 3", Develop_Order);
+         Castled : constant Integer := Term_Of ("r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 4", Develop_Order);
+         Kf1    : constant Integer := Term_Of ("r2q1rk1/pp2bppp/2n1bn2/3p4/3P4/2NB1N2/PP3PPP/R1BQ1K1R b - - 3 22", Develop_Order);
+         End_K  : constant Integer := Term_Of ("8/5k2/8/8/8/4K3/8/R7 b - - 0 60", Develop_Order);
+      begin
+         Put_Line ("     mop-up: corner" & Edge'Image & ", centre" & Centre'Image & ", R v R" & Level'Image
+                   & ", behind" & Behind'Image);
+         Put_Line ("     develop order: 2.Ke2" & K_Walk'Image & ", 2.Nf3" & N_Out'Image & ", 2.Qh5" & Q_Out'Image
+                   & ", 2...Kf7 (Black's view)" & Kf8'Image & ", O-O" & Castled'Image
+                   & ", 22.Kf1" & Kf1'Image & ", endgame Ke3" & End_K'Image);
+         Check (Edge > Centre and then Centre > 0 and then Level = 0 and then Behind < 0,
+                "terms: Mop_Up drives the lone king to the edge, own king near; 0 when level");
+         Check (K_Walk = -Default_Weights (Develop_Order) / 100 and then N_Out = 0
+                and then Q_Out = -Default_Weights (Develop_Order) / 100
+                and then Kf8 = -Default_Weights (Develop_Order) / 100 and then Castled = 0
+                and then Kf1 = -Default_Weights (Develop_Order) / 100 and then End_K = 0,
+                "terms: Develop_Order penalises an early king walk like an early queen/rook move");
+      end;
+
+      --  v0.9 time use: target <= 5 % of the clock, hard stop <= 5 %, at
+      --  least 40 moves assumed left (60 at the start, 3/4 of the moves
+      --  played in long games), a 1 s floor while the clock covers 30 of
+      --  them, pacing shrinks inside the reserve; Debug thinks 100 ms.
       declare
          G2 : Game_State;
          Ok : Boolean := True;
+         Left : Natural;
       begin
          New_Game (G2, 5, 600_000);
-         Ok := Think_Target_Ms (G2) = 590_000 / 40 / 2;          --  opening: half
-         for Move_No in 5 .. 150 loop
+         Ok := Think_Target_Ms (G2) = 590_000 / 60 / 2;          --  opening: half
+         for Move_No in 5 .. 200 loop
             for Clock_S in 11 .. 600 loop
                if Clock_S mod 7 = 0 then
                   G2.Current.Fullmove := Move_No;
                   G2.Clock (White) := Clock_S * 1_000;
+                  Left := Natural'Max (Natural'Max (40, 60 - Natural'Min (Move_No - 1, 60)),
+                                       (Move_No - 1) * 3 / 4);
                   Ok := Ok and then Think_Target_Ms (G2) <= Clock_S * 1_000 / 20
                     and then Think_Hard_Ms (G2) <= Clock_S * 1_000 / 20
                     and then Think_Hard_Ms (G2) >= Think_Target_Ms (G2)
-                    and then Think_Target_Ms (G2) >= (Clock_S * 1_000 - Reserve_Ms) / 40 - 1;
+                    and then Think_Target_Ms (G2) >= (Clock_S * 1_000 - Reserve_Ms) / Left - 1
+                    and then (Clock_S < 40 or else Think_Target_Ms (G2) >= 1_000);
                end if;
             end loop;
          end loop;
-         G2.Current.Fullmove := 60;
-         G2.Clock (White) := 300_000;
-         Ok := Ok and then Think_Target_Ms (G2) = 290_000 / 25 and then Pace_Ms (G2) = 500;
+         G2.Current.Fullmove := 101;             --  100 moves played: 75 left
+         G2.Clock (White) := 160_000;
+         Ok := Ok and then Think_Target_Ms (G2) = 150_000 / 75 and then Pace_Ms (G2) = 500;
+         G2.Clock (White) := 45_000;             --  floor: 35 s / 75 < 1 s
+         Ok := Ok and then Think_Target_Ms (G2) = 1_000;
+         G2.Clock (White) := 30_000;             --  below the floor's clock
+         Ok := Ok and then Think_Target_Ms (G2) = 20_000 / 75;
          G2.Clock (White) := 8_000;
          Ok := Ok and then Think_Target_Ms (G2) = 0 and then Pace_Ms (G2) = 200;
-         Put_Line ("     time: move 60, 300 s left -> target" & Natural'Image (290_000 / 25) & " ms");
-         Check (Ok, "time: <= 5 % per think, >= 25 moves assumed left, hard >= target, pacing in the reserve");
+         Put_Line ("     time: move 101, 160 s left -> target" & Natural'Image (150_000 / 75)
+                   & " ms; 45 s left -> 1000 ms floor");
+         Check (Ok, "time: <= 5 % per think, >= 40 moves (3/4 of played) assumed left, 1 s floor, hard >= target, pacing in the reserve");
+         Set_Debug (G2, True);
+         G2.Clock (White) := 590_000;
+         Ok := Think_Target_Ms (G2) = Debug_Think_Ms and then Think_Hard_Ms (G2) = Debug_Think_Ms
+           and then Pace_Ms (G2) = Debug_Think_Ms;
+         G2.Clock (White) := 3_000;
+         Ok := Ok and then Think_Target_Ms (G2) = Debug_Think_Ms and then Pace_Ms (G2) = 75;
+         New_Game (G2, 5, 600_000);
+         Check (Ok and then not G2.Debug and then G2.Auto_Resign,
+                "debug: 100 ms think and pause whatever the clock; New_Game clears it, Auto resigns on");
+      end;
+
+      --  v0.9 draws: stalemate, repetition (the opponent may claim it),
+      --  the 50-move rule and dead positions score exactly as draws: 0 with
+      --  nobody ahead at the root, -Draw weight for the side ahead and
+      --  +Draw weight for the other side, never material or other terms.
+      declare
+         C_Draw : constant Integer := Default_Weights (Draw) / 100;
+
+         function Sq (T : String) return Square is
+           (Make_Square (Character'Pos (T (T'First)) - Character'Pos ('a'),
+                         Character'Pos (T (T'First + 1)) - Character'Pos ('1')));
+
+         function Find_UCI (L : Move_List; T : String) return Natural is
+         begin
+            for I in 1 .. L.Count loop
+               if L.Items (I).From = Sq (T (T'First .. T'First + 1))
+                 and then L.Items (I).To = Sq (T (T'First + 2 .. T'First + 3))
+               then
+                  return I;
+               end if;
+            end loop;
+            return 0;
+         end Find_UCI;
+
+         --  Searches FEN after Line (moves like "e1d1 d8e8") to Depth and
+         --  reports the score of root move Probe and whether it is best.
+         procedure Probe_Search
+           (FEN, Line, Probe : String; Depth : Positive;
+            Score : out Integer; Is_Best : out Boolean; Best_Score : out Integer)
+         is
+            P  : Position;
+            St : FEN_Status;
+            L  : Move_List;
+            U  : Undo_Info;
+            R  : Chess.Search.Ranked;
+            N  : Natural;
+            Plies : Natural := 0;
+            K  : Natural := Line'First;
+            I  : Natural;
+         begin
+            Score := Integer'First;
+            Is_Best := False;
+            Best_Score := Integer'First;
+            Set_FEN (FEN, P, St);
+            Keys (0) := P.Key;
+            while K + 3 <= Line'Last loop
+               Generate_Legal (P, L);
+               I := Find_UCI (L, Line (K .. K + 3));
+               if I = 0 then
+                  Put_Line ("     no move " & Line (K .. K + 3));
+                  return;
+               end if;
+               Make_Move (P, L.Items (I), U);
+               Plies := Plies + 1;
+               Keys (Plies) := P.Key;
+               K := K + 5;
+            end loop;
+            Generate_Legal (P, L);
+            I := Find_UCI (L, Probe);
+            if I = 0 then
+               Put_Line ("     no probe move " & Probe);
+               return;
+            end if;
+            Chess.Search.Start (S.all, P, L, Default_Weights, Plies, Natural'Last / 4,
+                                Depth_Limit => Depth);
+            Chess.Search.Set_Limits (S.all, Natural'Last / 4, Natural'Last, Natural'Last);
+            while not S.Done loop
+               Chess.Search.Step (S.all, Keys.all, Natural'Last / 4);
+            end loop;
+            Chess.Search.Ranking (S.all, R, N);
+            Score := S.Best_Scores (I);
+            Is_Best := R (1) = I;
+            Best_Score := S.Best_Scores (R (1));
+         end Probe_Search;
+
+         procedure Expect
+           (What, FEN, Line, Probe : String; Depth : Positive; Want : Integer;
+            Must_Avoid : Boolean := False)
+         is
+            Sc, B : Integer;
+            Best  : Boolean;
+         begin
+            Probe_Search (FEN, Line, Probe, Depth, Sc, Best, B);
+            Put_Line ("     " & What & ": " & Probe & " scores" & Sc'Image
+                      & " (best" & B'Image & (if Best then ", chosen)" else ")"));
+            Check (Sc = Want and then (not Must_Avoid or else not Best),
+                   "draws: " & What & " scores" & Want'Image
+                   & (if Must_Avoid then " and is avoided" else ""));
+         end Expect;
+      begin
+         --  89.Re4+ Kxe4 stalemate (material about level: R+P v N+B).
+         Expect ("stalemate, level", "8/8/8/8/3kR3/5n1b/5P2/7K b - - 0 1", "", "d4e4", 4, 0);
+         --  The same with Black a minor ahead: the side ahead avoids it.
+         Expect ("stalemate, Black ahead", "8/8/8/8/3kR3/5n1b/8/7K b - - 0 1", "", "d4e4", 4,
+                 -C_Draw, Must_Avoid => True);
+         --  Ke8 repeats the position a third time (White could claim).
+         Expect ("threefold, level", "4k3/r7/8/8/8/8/7R/4K3 w - - 0 1",
+                 "e1d1 e8d8 d1e1 d8e8 e1d1 e8d8 d1e1", "d8e8", 4, 0);
+         --  Fifty-move rule: any quiet move from halfmove 99.
+         Expect ("fifty-move, level", "4k3/r7/8/8/8/8/7R/4K3 w - - 99 80", "", "e1d1", 4, 0);
+         --  148.Rb8 Rxb8 149.Kxb8: bare kings, level material.
+         Expect ("dead position, level", "1R6/2K5/8/8/8/8/8/1r2k3 b - - 0 1", "", "b1b8", 4, 0);
+         --  The same trade with Black a knight ahead: K+N v K is dead, so
+         --  the side ahead must not trade into it.
+         Expect ("dead position, Black ahead", "1R6/2K5/8/8/8/8/5n2/1r2k3 b - - 0 1", "", "b1b8", 4,
+                 -C_Draw, Must_Avoid => True);
+         --  Colours swapped: White a knight ahead must not trade either.
+         Expect ("dead position, White ahead", "1r6/2k5/8/8/8/8/5N2/1R2K3 w - - 0 1", "", "b1b8", 4,
+                 -C_Draw, Must_Avoid => True);
+         --  Black a knight behind: repeating scores +Draw weight for it.
+         Expect ("threefold, Black behind", "4k3/r7/8/8/8/8/2N4R/4K3 w - - 0 1",
+                 "e1d1 e8d8 d1e1 d8e8 e1d1 e8d8 d1e1", "d8e8", 4, C_Draw);
+
+         --  Auto claims: the side behind claims a threefold, the side
+         --  ahead plays on (and does not repeat again).
+         declare
+            type Game_Access is access Game_State;
+            G3P : constant Game_Access := new Game_State;
+            G3 : Game_State renames G3P.all;
+            Pz : Position;
+            Changed : Boolean;
+            Ok_Behind, Ok_Ahead : Boolean := True;
+            procedure Setup (Plies : Natural) is
+            begin
+               New_Game (G3, 7, 600_000);
+               Set_FEN ("8/8/8/3k4/8/4n3/8/R3K3 w - - 0 1", Pz, St);
+               G3.Start := Pz;
+               G3.Current := Pz;
+               G3.View := Pz;
+               G3.Keys (0) := Pz.Key;
+               Generate_Legal (Pz, G3.Legal);
+               Set_Auto (G3, White, False);
+               Set_Auto (G3, Black, False);
+               G3.Fixed_Nodes := 2_000;
+               for K in 1 .. Plies loop
+                  declare
+                     From : constant Square :=
+                       (case (K - 1) mod 4 is when 0 => 16#00#, when 1 => 16#43#,
+                                              when 2 => 16#10#, when others => 16#53#);
+                     To   : constant Square :=
+                       (case (K - 1) mod 4 is when 0 => 16#10#, when 1 => 16#53#,
+                                              when 2 => 16#00#, when others => 16#43#);
+                  begin
+                     Play (G3, Find (G3.Legal, From, To, Empty));
+                  end;
+               end loop;
+            end Setup;
+         begin
+            Setup (9);              --  Black (a rook down) to move, third time
+            Ok_Behind := Can_Claim (G3) and then Auto_Claims (G3);
+            Set_Auto (G3, Black, True);
+            Toggle_Run (G3);
+            for K in 1 .. 20 loop
+               Tick (G3, 600, Changed);
+            end loop;
+            Ok_Behind := Ok_Behind and then G3.Status = Draw_Threefold;
+            Setup (8);              --  White (a rook up) to move, third time
+            Ok_Ahead := Can_Claim (G3) and then not Auto_Claims (G3);
+            Set_Auto (G3, White, True);
+            Toggle_Run (G3);
+            for K in 1 .. 20 loop
+               Tick (G3, 600, Changed);
+               exit when G3.Plies > 8;
+            end loop;
+            Ok_Ahead := Ok_Ahead and then G3.Status = Ongoing and then G3.Plies = 9
+              and then SAN_Of (G3, 9) /= "Ra2";
+            Put_Line ("     claims: ahead played "
+                      & (if G3.Plies = 9 then SAN_Of (G3, 9) else "nothing"));
+            Check (Ok_Behind and then Ok_Ahead,
+                   "draws: Auto behind claims a threefold, Auto ahead plays on and does not repeat");
+         end;
       end;
    end;
 
@@ -659,7 +990,7 @@ begin
            or Unsigned_64 (Chess.API.Hash_Lo)) = Board_Hash (Start),
           "API hash halves");
    Check (Chess.API.Version = Chess.Version_Major * 100 + Chess.Version_Minor, "API version");
-   Check (Chess.API.Term_Count = 14 and then Chess.API.Result = 0
+   Check (Chess.API.Term_Count = 16 and then Chess.API.Result = 0
           and then Chess.API.Can_Claim = 0 and then Chess.API.Pending_Promotion = -1,
           "API terms, result, claim, promotion");
 

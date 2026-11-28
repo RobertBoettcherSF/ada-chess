@@ -56,7 +56,7 @@ ce_think_best ce_think_score ce_think_reply \
 ce_set_external ce_set_fixed_nodes ce_think_pending ce_think_budget ce_think_target_ms \
 ce_move_code ce_play_code ce_search_start ce_search_step ce_search_limits ce_sr_count \
 ce_sr_score ce_sr_exact ce_sr_reply ce_sr_depth ce_sr_nodes ce_sr_tt_hits ce_sr_set ce_sr_finish ce_nav_to \
-ce_set_auto_resign ce_auto_resign ce_resign_side ce_resign ce_resign_count ce_resign_score ce_resign_auto ce_think_hard_ms"
+ce_set_auto_resign ce_auto_resign ce_resign_side ce_resign ce_resign_count ce_resign_score ce_resign_auto ce_think_hard_ms ce_set_debug ce_debug ce_take_end"
 set --
 for E in $EXPORTS; do set -- "$@" "--export=$E"; done
 "$LD" --no-entry --allow-undefined --strip-all "$@" \

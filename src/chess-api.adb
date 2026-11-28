@@ -87,6 +87,20 @@ package body Chess.API is
 
    function Auto_Resign return Integer_32 is (if G.Auto_Resign then 1 else 0);
 
+   procedure Set_Debug (On : Integer_32) is
+   begin
+      Chess.Game.Set_Debug (G, On /= 0);
+   end Set_Debug;
+
+   function Debug return Integer_32 is (if G.Debug then 1 else 0);
+
+   function Take_End return Integer_32 is
+      Due : Boolean;
+   begin
+      Chess.Game.Take_End (G, Due);
+      return (if Due then 1 else 0);
+   end Take_End;
+
    function Resign_Side return Integer_32 is
      (Integer_32 (Chess.Game.Human_Resign_Side (G)));
 

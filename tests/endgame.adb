@@ -1,4 +1,4 @@
---  Endgame test set (v0.8): per position the depth reached at a fixed node
+--  Endgame test set (v0.8; v0.9 adds cases 11-12): per position the depth reached at a fixed node
 --  budget, then a conversion run: the search plays both sides (best-ranked
 --  move, default weights) for at most Max_Plies plies at Move_Nodes per
 --  move, stopping at mate, stalemate, threefold repetition, the 50-move
@@ -29,7 +29,7 @@ procedure Endgame is
       FEN  : Str;
       Goal : Character;     --  'W' White should win, 'D' drawn
    end record;
-   Cases : constant array (1 .. 10) of Case_Rec :=
+   Cases : constant array (1 .. 12) of Case_Rec :=
      [(new String'("KQ v K"), new String'("8/8/8/3k4/8/8/8/3QK3 w - - 0 1"), 'W'),
       (new String'("KR v K"), new String'("8/8/8/4k3/8/8/8/R3K3 w - - 0 1"), 'W'),
       (new String'("KP v K (king on 6th)"), new String'("4k3/8/4K3/4P3/8/8/8/8 w - - 0 1"), 'W'),
@@ -39,7 +39,10 @@ procedure Endgame is
       (new String'("R v N (draw)"), new String'("8/8/8/3k4/8/4n3/8/R3K3 w - - 0 1"), 'D'),
       (new String'("KQ v K (2)"), new String'("k7/8/8/8/8/8/8/4K1Q1 w - - 0 1"), 'W'),
       (new String'("KR v K (2)"), new String'("8/8/3k4/8/8/8/8/4K2R w - - 0 1"), 'W'),
-      (new String'("R+P v N"), new String'("8/8/4k3/8/2n5/8/4P3/3RK3 w - - 0 1"), 'W')];
+      (new String'("R+P v N"), new String'("8/8/4k3/8/2n5/8/4P3/3RK3 w - - 0 1"), 'W'),
+      --  v0.9: the kinds Black failed to convert in Robert's games.
+      (new String'("R+B+2P v R+P"), new String'("1r6/7p/5k2/8/8/5PP1/2B2K2/3R4 w - - 0 1"), 'W'),
+      (new String'("Q v R+2P"), new String'("8/5pk1/6p1/8/8/8/r7/4Q1K1 w - - 0 1"), 'W')];
    Converted : Natural := 0;
    Verbose : constant Boolean := Argument_Count >= 5;
    Only : constant Natural := (if Argument_Count >= 4 then Natural'Value (Argument (4)) else 0);

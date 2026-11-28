@@ -65,10 +65,11 @@ package Chess.Search is
 
    --  v0.8 endgame search: at most this much non-pawn material (both sides,
    --  Piece_Value units) at the root counts as an endgame.
-   Endgame_Material : constant := 1_500;
-   --  Material lead (centipawns) from which a side counts as ahead: draws by
-   --  repetition or the 50-move rule then score -Draw weight for it and
-   --  +Draw weight for the other side (contempt from the existing weight).
+   Endgame_Material : constant := 2_000;   --  v0.9: was 1_500 (R+B v R now counts)
+   --  Material lead (centipawns) from which a side counts as ahead: every
+   --  draw in the tree (stalemate, repetition, 50-move rule, dead position)
+   --  then scores -Draw weight for it and +Draw weight for the other side
+   --  (contempt from the existing weight); with nobody ahead a draw is 0.
    Ahead_Margin : constant := 100;
 
    type Search_State is record
@@ -103,6 +104,7 @@ package Chess.Search is
       TT_Hits     : Natural;
       Pruning     : Boolean;           --  null move, PVS and late-move reductions
       Endgame     : Boolean;           --  low material at the root (v0.8)
+      Non_Pawn    : Natural;           --  non-pawn material of both sides at the root
       Has_Ahead   : Boolean;           --  a side is a pawn or more up at the root
       Ahead       : Color;             --  ... that side (draws score bad for it)
       Draw_Hits   : Natural;           --  contempt draw scores returned (path-dependent)
@@ -141,6 +143,13 @@ package Chess.Search is
    type Ranked is array (1 .. Max_Moves) of Move_Count;
    procedure Ranking (S : Search_State; R : out Ranked; Count : out Move_Count)
      with Pre => S.Best_Depth > 0;
+
+   --  C's material minus the opponent's (Piece_Value units).
+   function Material_Lead (P : Position; C : Color) return Integer;
+
+   --  A draw by material: FIDE dead positions (Chess.Rules), and also no
+   --  pawn, rook or queen with at most one minor piece per side.
+   function Is_Dead (P : Position) return Boolean;
 
    --  Planning rate (nodes per ms of think time) for budgets and slices.
    Nodes_Per_Ms : constant := 200;   --  conservative for WebAssembly in a browser

@@ -14,7 +14,8 @@ Game (seed 12345): Play runs fitness Auto moves with the expected seeded SAN
 line, the engine panel shows "x (1 of n)", pause stops moves and clocks and
 downloads one compact file per side, nav replays (view only), Play resumes;
 at 1280x800 also a human move by clicks, the Resign button with its
-confirmation, the "Auto resigns" toggle, and a full Auto game (seed 6) that
+confirmation, the "Debug" toggle (v0.9: replaces "Auto resigns"; 100 ms
+thinks, files flagged debug), and a full Auto game (seed 6) that
 ends "Black resigns 1-0" (status, scoresheet, two end-of-game files with the
 resignation scores).
 """
@@ -31,8 +32,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "test-shots")
 WASM = os.path.join(ROOT, "obj", "wasm", "chess.wasm")
 VIEWPORTS = [tuple(map(int, v.split("x"))) for v in os.environ.get("VIEWPORTS", "1280x800").split()]
-SEED_LINE = ["d4", "Nf6", "e3", "d5", "Nf3", "Qd6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
-FULL_SEED, FULL_RESULT, FULL_PLIES = 6, "1-0", 87          # node tools/selfplay_wasm.js 1 7 10 20000
+SEED_LINE = ["d4", "Nf6", "e3", "d5", "Nf3", "Nc6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
+FULL_SEED, FULL_RESULT, FULL_PLIES = 6, "1-0", 117         # node tools/selfplay_wasm.js 1 7 10 20000
 FIXED = "&nodes=20000"
 REQUIRED = ["schema", "stamp", "seeds", "test_key", "expected", "replay",
             "state_hash", "events", "errors", "environment", "custom"]
@@ -79,7 +80,7 @@ def side_file_ok(path, side, version):
     rep = json.load(open(path))
     c = rep.get("custom", {})
     return (all(k in rep for k in REQUIRED) and rep["stamp"] == version and c.get("side") == side
-            and len(c.get("W", [])) == 14 and len(c.get("Wh", "")) == 16 and len(c.get("th", [])) >= 1
+            and len(c.get("W", [])) == 16 and len(c.get("Wh", "")) == 16 and len(c.get("th", [])) >= 1
             and all(len(r) in (4, 9) for r in c["th"]) and c.get("tot_ms", -1) >= 0 and c.get("max_d", 0) >= 1
             and all(r[5] >= 1 and r[6] >= 1 for r in c["th"] if len(r) == 9)
             and any(">" in r[7] for r in c["th"] if len(r) == 9)), os.path.getsize(path)
@@ -156,13 +157,11 @@ def game_checks(page, checks, name, w, h, downloads, version):
         page.click('[data-sq="e4"]')
         page.wait_for_function("adaChess.plies() >= 2", timeout=30000)
         checks["human move e2-e4 by clicks, Black replies"] = tgt and page.evaluate("adaChess.sans()[0]") == "e4"
-        # v0.7: 'Auto resigns' toggle (on by default) and the Resign button with confirmation
-        on0 = page.is_checked("#autoR") and page.evaluate("adaChess.autoResign()") == 1
-        page.uncheck("#autoR")
-        off = page.evaluate("adaChess.autoResign()") == 0
-        page.check("#autoR")
-        checks["'Auto resigns' toggle: on by default, switches the Ada flag"] = (
-            on0 and off and page.evaluate("adaChess.autoResign()") == 1 and page.inner_text("label:has(#autoR)").strip() == "Auto resigns")
+        # v0.9: Auto always resigns; the 'Debug' toggle (off by default) replaces 'Auto resigns'
+        checks["'Debug' toggle replaces 'Auto resigns': off by default, Auto resigns always on"] = (
+            page.locator("#autoR").count() == 0 and not page.is_checked("#dbgT")
+            and page.evaluate("adaChess.debug()") == 0 and page.evaluate("adaChess.autoResign()") == 1
+            and page.inner_text("label:has(#dbgT)").strip() == "Debug")
         page.wait_for_function("adaChess.plies() >= 2 && !document.querySelector('#btnResign').disabled", timeout=30000)
         page.click("#btnResign")
         ask = page.inner_text("#rsAsk")
@@ -187,6 +186,26 @@ def game_checks(page, checks, name, w, h, downloads, version):
         print("     resign:", ask, "|", page.inner_text("#moveResult"), why)
         page.check("#autoW")
         page.click("#btnNew")
+        # v0.9 Debug: fixed ~100 ms thinks whatever the clock; files say debug: true
+        page.check("#dbgT")
+        page.click("#btnNew")
+        dbg_on = page.evaluate("adaChess.debug()") == 1
+        page.click("#navPlay")
+        page.wait_for_function("adaChess.plies() >= 12", timeout=15000)
+        before = len(downloads)
+        with page.expect_download():
+            page.click("#navPlay")
+        page.wait_for_timeout(800)
+        new = downloads[before:]
+        dfiles = [json.load(open(d.path()))["custom"] for d in new]
+        thinks = [r[1] for f in dfiles for r in f["th"] if len(r) == 9]
+        checks["Debug: ~100 ms per Auto move, files carry debug: true"] = (
+            dbg_on and len(dfiles) == 2 and all(f.get("debug") is True for f in dfiles)
+            and thinks and max(thinks) <= 400)
+        print("     debug thinks (ms):", thinks[:12])
+        page.uncheck("#dbgT")
+        page.click("#btnNew")
+        checks["Debug off again"] = page.evaluate("adaChess.debug()") == 0
         # full Auto game to a result (fixed nodes, so the game is known)
         page.goto(page.url.split("?")[0] + f"?seed={FULL_SEED}{FIXED}")
         page.wait_for_function("window.adaChess && window.adaChess.ready", timeout=15000)
@@ -207,8 +226,12 @@ def game_checks(page, checks, name, w, h, downloads, version):
                                     and len(f["resign"]["scores"]) == 5
                                     and all(x <= -700 for x in f["resign"]["scores"]) for f in files))
         print("     auto resign:", page.inner_text("#moveResult"), files[0]["resign"] if files else None)
-        checks["game end downloads w + b side files"] = (
-            len(new) == 2 and all(side_file_ok(d.path(), "b" if "-b-" in d.suggested_filename else "w", version)[0] for d in new))
+        page.wait_for_timeout(1500)
+        rep_state = page.evaluate("adaChess.buildReport()")["state"]
+        checks["game end downloads w + b side files exactly once, state.ended"] = (
+            len(new) == 2 and len(downloads[before:]) == 2
+            and all(side_file_ok(d.path(), "b" if "-b-" in d.suggested_filename else "w", version)[0] for d in new)
+            and rep_state.get("ended") is True and rep_state.get("game_over") is True)
         print("     end files:", [(d.suggested_filename, os.path.getsize(d.path())) for d in new])
         # scoresheet: moves 26+ in a second block beside the first; clicking a cell navigates
         tables = page.evaluate("document.querySelectorAll('#moveBody .pair table.sheet').length")
@@ -219,7 +242,8 @@ def game_checks(page, checks, name, w, h, downloads, version):
         fwd = page.evaluate("document.querySelector('#moveBody td.cur')?.dataset.ply") == "20"
         page.click("#navEnd")
         checks["scoresheet: 2nd block from move 26, click + nav move the highlight"] = (
-            tables == 2 and second == "26" and clicked and fwd)
+            tables >= 2 and second == "26" and clicked and fwd)
+        print("     scoresheet:", tables, "blocks, second starts", second, "click", clicked, "fwd", fwd)
         for d in new:
             d.save_as(os.path.join(SHOTS, d.suggested_filename))
 

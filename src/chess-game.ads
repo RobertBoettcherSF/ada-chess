@@ -22,13 +22,22 @@ package Chess.Game is
    Max_Cands     : constant := 3;        --  candidates kept per Auto move
    Jitter_Percent : constant := 5;
    Reserve_Ms    : constant := 10_000;   --  never planned into a think
-   --  v0.8 time use: moves still to play are assumed to be 40 at the
-   --  start, one fewer per own move, never fewer than Min_Moves_Left; one
+   --  v0.9 time use: moves still to play are assumed to be Moves_To_Go at
+   --  the start, one fewer per own move, never fewer than Min_Moves_Left,
+   --  and in long games at least Long_Game_Pct % of the own moves played
+   --  so far (a game at move 100 plans for 75 more). A think gets at least
+   --  Min_Think_Ms while the usable clock covers Floor_Moves of them. One
    --  think never plans or runs past Max_Think_Pct % of the clock.
-   Moves_To_Go   : constant := 40;
-   Min_Moves_Left : constant := 25;
+   Moves_To_Go   : constant := 60;
+   Min_Moves_Left : constant := 40;
+   Long_Game_Pct : constant := 75;
+   Min_Think_Ms  : constant := 1_000;
+   Floor_Moves   : constant := 30;
    Max_Think_Pct : constant := 5;
    Max_Target_Ms : constant := 60_000;
+   --  v0.9 Debug: a fixed short think (and pause) per Auto move whatever
+   --  the clock says.
+   Debug_Think_Ms : constant := 100;
    --  Auto resigns after Resign_Moves own searches in a row scoring at
    --  most Resign_Score (centipawns; mate scores against included), unless
    --  the opponent cannot mate on material.
@@ -114,7 +123,9 @@ package Chess.Game is
       Promo_To : Selection;          --  target waiting for a promotion choice
       External : Boolean;            --  a host worker searches (see Chess.API)
       Fixed_Nodes : Natural;         --  > 0: node budget per move (seeded replays)
-      Auto_Resign : Boolean;         --  Auto sides may resign (default on)
+      Auto_Resign : Boolean;         --  Auto sides resign (always on in the page; off for test tools)
+      Debug    : Boolean;            --  v0.9: Debug_Think_Ms per Auto move, clock ignored
+      End_Taken : Boolean;           --  v0.9: the game end was handed to the host once
       Bad_Run  : Side_Counts;        --  own Auto searches in a row <= Resign_Score
       Last_Scores : Side_Windows;    --  last Resign_Moves own Auto search scores
       Resign_N : Natural range 0 .. Resign_Moves;  --  scores behind a resignation
@@ -138,6 +149,14 @@ package Chess.Game is
    procedure Set_Auto (G : in out Game_State; C : Color; On : Boolean);
 
    procedure Set_Auto_Resign (G : in out Game_State; On : Boolean);
+
+   procedure Set_Debug (G : in out Game_State; On : Boolean);
+
+   --  v0.9: True exactly once per game, on the first call after the game
+   --  ended in any way (mate, stalemate, claims, automatic draws, dead
+   --  position, resignation, flag fall, ply limit); the host then writes
+   --  the end-of-game files. New_Game re-arms it.
+   procedure Take_End (G : in out Game_State; Due : out Boolean);
 
    --  The side a human may resign for: the only human side, or the side
    --  to move when both are human; none (-1) when the game is over or both
@@ -167,6 +186,10 @@ package Chess.Game is
 
    --  Threefold repetition or 50-move rule available to the side to move.
    function Can_Claim (G : Game_State) return Boolean;
+
+   --  v0.9: an Auto side claims an available draw unless it is ahead on
+   --  material by Chess.Search.Ahead_Margin or more (then it plays on).
+   function Auto_Claims (G : Game_State) return Boolean;
 
    procedure Claim_Draw (G : in out Game_State)
      with Pre => Is_Consistent (G), Post => Is_Consistent (G);

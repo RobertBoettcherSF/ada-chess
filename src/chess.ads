@@ -2,7 +2,7 @@
 package Chess with Pure is
 
    Version_Major : constant := 0;
-   Version_Minor : constant := 8;
-   Version       : constant String := "0.5";
+   Version_Minor : constant := 9;
+   Version       : constant String := "0.9";
 
 end Chess;

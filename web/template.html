@@ -148,7 +148,7 @@ button { font: inherit; }
       <div class="body"><div id="moveBody"></div></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.8</div>
+      <div class="box raised name" id="engName">ada-chess 0.9</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
       <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
@@ -161,7 +161,7 @@ button { font: inherit; }
     <div id="autobar" class="sunken">
       <label><input type="checkbox" id="autoW" checked> <span data-t="autoWhite"></span></label>
       <label><input type="checkbox" id="autoB" checked> <span data-t="autoBlack"></span></label>
-      <label><input type="checkbox" id="autoR" checked> <span data-t="autoResign"></span></label>
+      <label><input type="checkbox" id="dbgT"> <span data-t="debugMode"></span></label>
       <span class="tools">
         <button class="raised" id="btnDebug" data-t="debug"></button>
         <button class="raised" id="btnSound" aria-pressed="false"></button>
@@ -301,6 +301,11 @@ Object.assign(T.es, { res13: "Las blancas abandonan", res14: "Las negras abandon
   resignAsk: "\u00bfAbandonar esta partida con las %1?" });
 Object.assign(T.fr, { res13: "Les blancs abandonnent", res14: "Les noirs abandonnent", resign: "Abandonner", autoResign: "Auto abandonne",
   resignAsk: "Abandonner cette partie pour les %1 ?" });
+// v0.9 strings: Debug toggle (fixed 100 ms think per Auto move)
+Object.assign(T["en-GB"], { debugMode: "Debug" });
+Object.assign(T.de, { debugMode: "Debug" });
+Object.assign(T.es, { debugMode: "Depurar" });
+Object.assign(T.fr, { debugMode: "D\u00e9bogage" });
 const RES_SCORE = ["*", "1-0", "0-1", "\u00bd-\u00bd"];
 Object.assign(T["en-GB"], { enginePending: "Fitness v1: best 1-ply move every 0.5 s, mate in one always.",
   res1: "White mates", res2: "Black mates", res3: "Stalemate", res4: "White lost on time", res5: "Black lost on time",
@@ -343,7 +348,8 @@ let ada = null;
 let flipped = store.get("flipped", false);
 let soundOn = store.get("sound", true);
 let ended = false;
-const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true), resign: store.get("autoResign", true) };
+const auto = { white: store.get("autoWhite", true), black: store.get("autoBlack", true), resign: true };
+let debugMode = store.get("debugMode", false);   // v0.9: Auto always resigns; Debug = 100 ms thinks
 const BASE_MS = 10 * 60 * 1000;
 const INC_MS = 0;   // no increment yet; the header shows "Limit: 10+5" when there is one
 // Header time limit: "Limit: 10 min", "Limit: 10+5" (minutes + seconds increment), "Limit: none".
@@ -397,8 +403,10 @@ function newGame() {
   ada.ce_new_game(seed, BASE_MS);
   ada.ce_set_auto(0, auto.white ? 1 : 0);
   ada.ce_set_auto(1, auto.black ? 1 : 0);
-  ada.ce_set_auto_resign(auto.resign ? 1 : 0);
+  ada.ce_set_auto_resign(1);
+  ada.ce_set_debug(debugMode ? 1 : 0);
   ada.ce_set_fixed_nodes(FIXED_NODES);
+  gameOver = false;
   event("new_game", { seed });
 }
 
@@ -640,14 +648,19 @@ function afterChange() {
     drawEngine(); drawClocks();     // a think step: only the engine panel changes
     return;
   }
-  if (ada.ce_status() !== 0 && !overSent) {
-    overSent = true;
-    event("game_over", { status: ada.ce_status() });
-    drawGame();
-    saveSideFiles("end");
-    return;
-  }
+  if (checkEnd()) return;
   drawGame();
+}
+// v0.9: Ada hands every game end over exactly once (ce_take_end); this is
+// also polled by the game loop, so no ending can skip the side files.
+let gameOver = false;
+function checkEnd() {
+  if (ada.ce_status() === 0 || !ada.ce_take_end()) return false;
+  overSent = true; gameOver = true;
+  event("game_over", { status: ada.ce_status() });
+  drawGame();
+  saveSideFiles("end");
+  return true;
 }
 // ---- Search worker: a second instance of the same Ada module ----
 // The worker replays the game, searches with a clock-based deadline (or a
@@ -741,7 +754,7 @@ setInterval(() => {
   lastTick = now;
   const wasRunning = ada.ce_running();
   if (ada.ce_tick(dt) || wasRunning !== ada.ce_running()) afterChange();
-  else drawClocks();
+  else if (!checkEnd()) drawClocks();
   driveWorker();
 }, 50);
 
@@ -785,10 +798,10 @@ $("rsYes").onclick = () => {
   click(); show("mResign", false);
   if (ada.ce_resign()) { event("resign", { status: ada.ce_status() }); afterChange(); }
 };
-$("autoR").checked = auto.resign;
-$("autoR").onchange = () => {
-  click(); auto.resign = $("autoR").checked; store.set("autoResign", auto.resign);
-  ada.ce_set_auto_resign(auto.resign ? 1 : 0); event("auto_resign", { on: auto.resign });
+$("dbgT").checked = debugMode;
+$("dbgT").onchange = () => {
+  click(); debugMode = $("dbgT").checked; store.set("debugMode", debugMode);
+  ada.ce_set_debug(debugMode ? 1 : 0); event("debug_mode", { on: debugMode });
 };
 $("btnClaim").onclick = () => { click(); ada.ce_claim(); event("claim", { status: ada.ce_status() }); afterChange(); };
 document.querySelectorAll("#promoBtns button").forEach((b) => {
@@ -823,7 +836,7 @@ $("rpExpected").oninput = () => { $("rpSave").disabled = $("rpExpected").value.t
 const STATUS_NAMES = ["ongoing", "white_mates", "black_mates", "stalemate", "white_flag_fall", "black_flag_fall",
   "draw_threefold", "draw_fifty", "draw_fivefold", "draw_seventy_five", "draw_dead_position", "draw_flag_no_mate", "ply_limit",
   "white_resigns", "black_resigns"];
-const TERM_KEYS = ["mat", "adv", "pcap", "cpawn", "ndev", "kpress", "kconf", "chk", "hmob", "hdev", "hang", "promo", "mate", "draw"];
+const TERM_KEYS = ["mat", "adv", "pcap", "cpawn", "ndev", "kpress", "kconf", "chk", "hmob", "hdev", "hang", "promo", "mate", "draw", "mopup", "devord"];
 function hex32(x) { return (x >>> 0).toString(16).padStart(8, "0"); }
 function weights(side) { const w = []; for (let i = 0; i < ada.ce_term_count(); i++) w.push(ada.ce_weight(side, i)); return w; }
 function weightsHash(side) { return hex32(ada.ce_weights_hash_hi(side)) + hex32(ada.ce_weights_hash_lo(side)); }
@@ -855,6 +868,7 @@ function sideFile(side, reason) {
       tot_ms: th.reduce((t, r) => t + r[1], 0), max_d: th.reduce((d, r) => Math.max(d, r.length > 5 ? r[5] : 0), 0),
       mode: engineMode === "worker" ? (FIXED_NODES ? "worker-nodes-" + FIXED_NODES : "worker-time") : (FIXED_NODES ? "page-nodes-" + FIXED_NODES : "page"),
       th_fmt: "ply,think_ms,n_legal,san[,score,depth,nodes,top3 'san>reply score|..',terms]", th,
+      debug: ada.ce_debug() === 1,
       ...resignInfo(st) },
   };
 }
@@ -865,14 +879,16 @@ function resignInfo(st) {
   const scores = [];
   for (let k = 1; k <= ada.ce_resign_count(); k++) scores.push(ada.ce_resign_score(k));
   return { resign: { side: st === 13 ? "w" : "b", by: ada.ce_resign_auto() ? "auto" : "human", scores,
-    rule: "own search score <= -700 for 5 own moves in a row, opponent can mate", auto_resign_on: auto.resign } };
+    rule: "own search score <= -700 for 5 own moves in a row, opponent can mate", auto_resign_on: true } };
 }
 function download(name, text) {
   const blob = new Blob([text], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  // v0.9: keep the blob alive for 5 minutes: a browser asking whether the
+  // page may download several files must still find it afterwards.
+  setTimeout(() => URL.revokeObjectURL(a.href), 300000);
 }
 function saveSideFiles(reason) {
   if (ada.ce_plies() === 0) return;
@@ -880,7 +896,7 @@ function saveSideFiles(reason) {
   for (const side of [0, 1]) {
     const text = JSON.stringify(sideFile(side, reason));
     const name = "ada-chess-" + (side ? "b" : "w") + "-" + STAMP.split(" ")[0] + "-s" + seed + "-p" + ada.ce_plies() + ".json";
-    download(name, text);
+    if (side === 0) download(name, text); else setTimeout(() => download(name, text), 400);
     files.push({ name, bytes: text.length });
   }
   window.adaChess.lastSideFiles = files;
@@ -891,8 +907,8 @@ function buildReport(expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.8", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.8" },
+    engine: { name: "ada-chess", version: "0.9", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.9" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },
@@ -904,7 +920,7 @@ function buildReport(expected) {
     state_hash_kind: "zobrist64 of the viewed position",
     state: { fen, plies: ada.ce_plies(), view_ply: ada.ce_view_ply(), status: STATUS_NAMES[ada.ce_status()],
       running: ada.ce_running() === 1, clocks_ms: { white: ada.ce_clock(0), black: ada.ce_clock(1) },
-      side_to_move: ada.ce_side_to_move() === 0 ? "white" : "black", flipped, ended, auto: { ...auto } },
+      side_to_move: ada.ce_side_to_move() === 0 ? "white" : "black", flipped, ended: ended || gameOver, session_ended: ended, game_over: gameOver, debug: ada.ce_debug() === 1, auto: { ...auto } },
     events: { items: events.items.slice(), dropped: events.dropped },
     log: { lines: logs.lines.slice(), dropped: logs.dropped },
     errors: errors.slice(),
@@ -982,7 +998,7 @@ window.adaChess = {
   status: () => ada.ce_status(), sans: () => sanList(), seed: () => seed, clock: (s) => ada.ce_clock(s),
   result: () => ada.ce_result(), sideFile: (s) => sideFile(s, "smoke"), lastSideFiles: null,
   engineMode: () => engineMode, workerMoves: () => workerMoves,
-  autoResign: () => ada.ce_auto_resign(), resignSide: () => ada.ce_resign_side(),
+  autoResign: () => ada.ce_auto_resign(), resignSide: () => ada.ce_resign_side(), debug: () => ada.ce_debug(),
 };
 (async () => {
   try {

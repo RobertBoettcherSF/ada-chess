@@ -22,7 +22,9 @@ package Chess.Fitness is
       Hanging,           --  minus our largest loss to one capture (pawns exempt)
       Promotion,         --  1 if the move promotes
       Mate,              --  1 if the move mates
-      Draw);             --  -1 if the move allows a draw while not behind, +1 if behind
+      Draw,              --  a draw: -1 a pawn or more ahead, +1 behind, 0 level (only term)
+      Mop_Up,            --  v0.9: far ahead in the endgame: enemy king to the edge, own king near
+      Develop_Order);    --  v0.9: early king walk / queen or rook out before the minors, theirs minus ours
 
    type Weight_Array is array (Term) of Integer range -1_000_000 .. 1_000_000;
    type Term_Values is array (Term) of Integer;
@@ -33,7 +35,14 @@ package Chess.Fitness is
       Centre_Pawns => 3_000, Knight_Develop => 2_500, King_Pressure => 800,
       King_Confinement => 600, Check => 2_000, Hinder_Mobility => 200,
       Hinder_Develop => 500, Hanging => 90, Promotion => 2_000,
-      Mate => 10_000_00, Draw => 30_000];
+      Mate => 10_000_00, Draw => 30_000, Mop_Up => 600, Develop_Order => 3_000];
+
+   --  v0.9 term conditions.
+   Mop_Lead       : constant := 200;    --  material lead for Mop_Up ...
+   Mop_Their_Max  : constant := 500;    --  ... the opponent has at most a rook's worth of pieces
+   Mop_Own_Min    : constant := 500;    --  ... and we have at least a rook's worth to mate with
+   Develop_Moves  : constant := 12;     --  queen/rook part: own moves 1 .. 12, a minor still home
+   King_Walk_Material : constant := 1_300;  --  king part: opponent pieces (non-pawn) at least this
 
    --  Default weights changed by up to +-Percent each, from the RNG state.
    procedure Jitter
