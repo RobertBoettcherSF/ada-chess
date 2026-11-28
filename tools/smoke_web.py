@@ -14,7 +14,8 @@ Game (seed 12345): Play runs fitness Auto moves with the expected seeded SAN
 line, the engine panel shows "x (1 of n)", pause stops moves and clocks and
 downloads one compact file per side, nav replays (view only), Play resumes;
 at 1280x800 also a human move by clicks, the Resign button with its
-confirmation, the "Debug" toggle (v0.9: replaces "Auto resigns"; 100 ms
+confirmation, the seed field next to NEW and the "Report" button (v0.10),
+the "Debug" toggle (v0.9: replaces "Auto resigns"; 100 ms
 thinks, files flagged debug), and a full Auto game (seed 6) that
 ends "Black resigns 1-0" (status, scoresheet, two end-of-game files with the
 resignation scores).
@@ -32,8 +33,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "test-shots")
 WASM = os.path.join(ROOT, "obj", "wasm", "chess.wasm")
 VIEWPORTS = [tuple(map(int, v.split("x"))) for v in os.environ.get("VIEWPORTS", "1280x800").split()]
-SEED_LINE = ["d4", "Nf6", "e3", "d5", "Nf3", "Nc6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
-FULL_SEED, FULL_RESULT, FULL_PLIES = 6, "1-0", 117         # node tools/selfplay_wasm.js 1 7 10 20000
+SEED_LINE = ["d4", "Nf6", "e3", "e6", "c3", "Bd6"]  # ?seed=12345&nodes=20000 = tools/selfplay_wasm.js 1 12345 10 20000
+FULL_SEED, FULL_RESULT, FULL_PLIES = 12, "1-0", 65          # node tools/selfplay_wasm.js 1 7 10 20000
 FIXED = "&nodes=20000"
 REQUIRED = ["schema", "stamp", "seeds", "test_key", "expected", "replay",
             "state_hash", "events", "errors", "environment", "custom"]
@@ -80,7 +81,7 @@ def side_file_ok(path, side, version):
     rep = json.load(open(path))
     c = rep.get("custom", {})
     return (all(k in rep for k in REQUIRED) and rep["stamp"] == version and c.get("side") == side
-            and len(c.get("W", [])) == 16 and len(c.get("Wh", "")) == 16 and len(c.get("th", [])) >= 1
+            and len(c.get("W", [])) == 19 and len(c.get("Wh", "")) == 16 and len(c.get("th", [])) >= 1
             and all(len(r) in (4, 9) for r in c["th"]) and c.get("tot_ms", -1) >= 0 and c.get("max_d", 0) >= 1
             and all(r[5] >= 1 and r[6] >= 1 for r in c["th"] if len(r) == 9)
             and any(">" in r[7] for r in c["th"] if len(r) == 9)), os.path.getsize(path)
@@ -206,6 +207,15 @@ def game_checks(page, checks, name, w, h, downloads, version):
         page.uncheck("#dbgT")
         page.click("#btnNew")
         checks["Debug off again"] = page.evaluate("adaChess.debug()") == 0
+        # v0.10: F9 button says "Report"; a seed typed next to NEW applies to the next new game once
+        page.fill("#seedIn", "4242")
+        page.click("#btnNew")
+        typed = page.evaluate("adaChess.seed()") == 4242 and page.input_value("#seedIn") == ""
+        page.click("#btnNew")
+        checks["'Report' button; seed field applies to the next NEW once"] = (
+            page.inner_text("#btnDebug").strip() == "Report" and typed
+            and page.evaluate("adaChess.seed()") != 4242
+            and page.get_attribute("#seedIn", "placeholder") == "random")
         # full Auto game to a result (fixed nodes, so the game is known)
         page.goto(page.url.split("?")[0] + f"?seed={FULL_SEED}{FIXED}")
         page.wait_for_function("window.adaChess && window.adaChess.ready", timeout=15000)

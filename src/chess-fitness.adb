@@ -108,6 +108,24 @@ package body Chess.Fitness is
       Mat  : Integer := 0;
       NP   : array (Color) of Natural := [others => 0];    --  non-pawn material
       Home_Minors : array (Color) of Natural := [others => 0];
+      Queens : array (Color) of Natural := [others => 0];
+
+      --  No enemy pawn ahead of a C pawn on Sq, on its file or the two next.
+      function Is_Passed (Sq : Square; C : Color) return Boolean is
+         F    : constant File_Index := File_Of (Sq);
+         Them_P : constant Piece := Make_Piece (Opponent (C), Pawn);
+      begin
+         for R in Rank_Index loop
+            if (C = White and then R > Rank_Of (Sq)) or else (C = Black and then R < Rank_Of (Sq)) then
+               for DF in -1 .. 1 loop
+                  if F + DF in File_Index and then P.Cells (Make_Square (F + DF, R)) = Them_P then
+                     return False;
+                  end if;
+               end loop;
+            end if;
+         end loop;
+         return True;
+      end Is_Passed;
    begin
       Attacks (P, Us, Ours);
       Attacks (P, Them, Theirs);
@@ -126,6 +144,27 @@ package body Chess.Fitness is
                end if;
                if K = Pawn then
                   F (Pawn_Advance) := F (Pawn_Advance) + Sign * Adv;
+                  --  v0.10: advanced passed pawns (relative 6th = Adv 4, 7th = Adv 5),
+                  --  more if the enemy king is outside the pawn's square.
+                  if Adv >= 4 and then Is_Passed (S, C) then
+                     declare
+                        Q_Sq  : constant Square := Make_Square (File_Of (S), (if C = White then 7 else 0));
+                        KO    : constant Square := P.Kings (Opponent (C));
+                        Steps : constant Natural := 6 - Adv;         --  pushes to promote
+                        Dist  : constant Natural :=
+                          Natural'Max (abs (File_Of (KO) - File_Of (Q_Sq)), abs (Rank_Of (KO) - Rank_Of (Q_Sq)));
+                        Tempo : constant Natural := (if P.Side = C then 1 else 0);
+                        Units : Natural := (if Adv = 5 then 2 else 1);
+                     begin
+                        if Dist > Steps + 1 - Tempo then   --  rule of the square (defender to move steps in)
+                           Units := Units + 2;
+                        end if;
+                        F (Passed_Pawn) := F (Passed_Pawn) + Sign * Units;
+                     end;
+                  end if;
+               end if;
+               if K = Queen then
+                  Queens (C) := Queens (C) + 1;
                end if;
                --  Opening terms count for both sides (ours minus theirs), so
                --  the score means the same at every search depth.
@@ -244,6 +283,42 @@ package body Chess.Fitness is
          end Violations;
       begin
          F (Develop_Order) := Violations (Them) - Violations (Us);
+      end;
+      --  v0.10 Progress: the side a pawn or more ahead loses a little as
+      --  the fifty-move clock runs (pawn moves and captures reset it).
+      if Mat >= Progress_Lead then
+         F (Progress) := -Natural'Min (P.Halfmove, 100);
+      elsif Mat <= -Progress_Lead then
+         F (Progress) := Natural'Min (P.Halfmove, 100);
+      end if;
+      --  v0.10 King_Centre: one unit for a king on the d/e/f file after own
+      --  move Centre_Moves while the opponent has a queen, and one per own
+      --  f/g/h pawn off its 2nd rank while the king is still on e1/e8.
+      declare
+         function Exposure (C : Color) return Natural is
+            KS   : constant Square := P.Kings (C);
+            Back : constant Rank_Index := (if C = White then 0 else 7);
+            Home : constant Rank_Index := (if C = White then 1 else 6);
+            N    : Natural := 0;
+         begin
+            if Ctx.Own_Move_No > Centre_Moves and then Queens (Opponent (C)) > 0
+              and then File_Of (KS) in 3 .. 5
+            then
+               N := N + 1;
+            end if;
+            if KS = Make_Square (4, Back) then
+               for F_I in 5 .. 7 loop
+                  for R in Rank_Index loop
+                     if R /= Home and then P.Cells (Make_Square (F_I, R)) = Make_Piece (C, Pawn) then
+                        N := N + 1;
+                     end if;
+                  end loop;
+               end loop;
+            end if;
+            return N;
+         end Exposure;
+      begin
+         F (King_Centre) := Exposure (Them) - Exposure (Us);
       end;
       F (King_Confinement) := 8 - Natural'Min (Ctx.King_Replies, 8);
       F (Check) := (if Ctx.Gives_Check then 1 else 0);

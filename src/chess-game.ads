@@ -34,6 +34,11 @@ package Chess.Game is
    Min_Think_Ms  : constant := 1_000;
    Floor_Moves   : constant := 30;
    Max_Think_Pct : constant := 5;
+   --  v0.10: in a simplified endgame (non-pawn material of both sides at
+   --  most Chess.Search.Endgame_Material) with more than Endgame_Clock_Ms
+   --  left, a think may use twice the normal allocation (not on top of the
+   --  critical-position doubling; the 5 % cap and the reserve still hold).
+   Endgame_Clock_Ms : constant := 60_000;
    Max_Target_Ms : constant := 60_000;
    --  v0.9 Debug: a fixed short think (and pause) per Auto move whatever
    --  the clock says.

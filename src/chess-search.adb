@@ -117,6 +117,19 @@ package body Chess.Search is
       return Diff;
    end Material_Lead;
 
+   function Non_Pawn_Material (P : Position) return Natural is
+      N : Natural := 0;
+   begin
+      for Sq in Square loop
+         if Is_On_Board (Sq) and then P.Cells (Sq) /= Empty
+           and then Kind_Of (P.Cells (Sq)) not in Pawn | King
+         then
+            N := N + Piece_Value (Kind_Of (P.Cells (Sq)));
+         end if;
+      end loop;
+      return N;
+   end Non_Pawn_Material;
+
    function Is_Dead (P : Position) return Boolean is
       Minors : array (Color) of Natural := [others => 0];
    begin

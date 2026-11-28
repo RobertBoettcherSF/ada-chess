@@ -61,6 +61,8 @@ button { font: inherit; }
 #bar { grid-column: 1 / span 2; display: flex; align-items: stretch; gap: 4px; padding: 2px; }
 #bar .cmd { display: flex; align-items: center; gap: 6px; padding: 2px 10px 2px 6px; font-size: 12px; font-weight: bold; cursor: pointer; }
 .cmd svg { width: 26px; height: 22px; }
+#seedBox { display: flex; align-items: center; gap: 4px; padding: 2px 6px; font-size: 12px; font-weight: bold; }
+#seedBox input { width: 8.5em; font: inherit; font-weight: normal; padding: 1px 3px; border: 1px solid #808080; background: #fff; }
 #autobar { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 4px 8px; }
 #autobar label { display: flex; align-items: center; gap: 4px; font-weight: bold; padding: 2px 4px; cursor: pointer; white-space: nowrap; }
 #autobar .tools { margin-left: auto; display: flex; align-items: center; gap: 6px; }
@@ -148,7 +150,7 @@ button { font: inherit; }
       <div class="body"><div id="moveBody"></div></div>
     </div>
     <div id="engine" class="sunken">
-      <div class="box raised name" id="engName">ada-chess 0.9</div>
+      <div class="box raised name" id="engName">ada-chess 0.10</div>
       <div class="box raised" id="engEval">&mdash;</div>
       <div class="box raised best" id="engBest">&mdash;</div>
       <div class="sunken line"><div id="engLine"></div><div id="engTime">( 0:00:00 )</div></div>
@@ -157,6 +159,7 @@ button { font: inherit; }
   <div id="bar" class="raised">
     <button class="cmd raised" id="btnExit"><svg viewBox="0 0 26 22"><rect x="3" y="2" width="12" height="18" fill="#a05030" stroke="#000"/><rect x="5" y="4" width="8" height="14" fill="#d08050"/><circle cx="11" cy="11" r="1" fill="#000"/><path d="M17 11h7M21 8l3 3-3 3" stroke="#000" fill="none" stroke-width="1.5"/></svg><span data-t="exit"></span></button>
     <button class="cmd raised" id="btnNew"><svg viewBox="0 0 26 22"><rect x="4" y="3" width="15" height="17" fill="#fff" stroke="#000"/><path d="M7 8h9M7 11h9M7 14h6" stroke="#888"/><path d="M14 18l9-12 2 2-9 12-3 1z" fill="#c03030" stroke="#000"/></svg><span data-t="new"></span></button>
+    <label id="seedBox" class="sunken"><span data-t="seedLbl"></span><input id="seedIn" inputmode="numeric" maxlength="10" autocomplete="off" data-ph="seedPh"></label>
     <button class="cmd raised" id="btnBoard"><svg viewBox="0 0 26 22"><path d="M2 14l11-8 11 8-11 7z" fill="#e8d0a0" stroke="#000"/><path d="M7.5 10l5.5 4 5.5-4M5 12l5.5 4M10 8l5.5 4" stroke="#7a5030" stroke-width="2"/></svg><span data-t="board"></span></button>
     <div id="autobar" class="sunken">
       <label><input type="checkbox" id="autoW" checked> <span data-t="autoWhite"></span></label>
@@ -237,7 +240,7 @@ console.error = (...a) => { errors.push({ kind: "console", message: a.map(String
 // ---- Strings (D-025: en-GB, de, es, fr) ----
 const T = {
   "en-GB": { exit: "EXIT", new: "NEW", board: "BOARD", autoWhite: "Auto White", autoBlack: "Auto Black",
-    autoHint: "engine arrives in item 7", debug: "Debug", soundOn: "Sound on", soundOff: "Sound off",
+    autoHint: "engine arrives in item 7", debug: "Report", soundOn: "Sound on", soundOff: "Sound off",
     whiteToMove: "White to move", blackToMove: "Black to move", ended: "Session ended. Press NEW.",
     players: "White \u2013 Black", level: "Limit", limitNone: "none", colWhite: "White", colBlack: "Black", noMoves: "No moves yet.", enginePending: "Engine arrives in item 7.",
     navStart: "Start", navBack: "Back", navPlay: "Play / pause", navFwd: "Forward", navEnd: "End",
@@ -245,7 +248,7 @@ const T = {
     exitAsk: "End this session? The board goes back to the start.", newer: "A newer version is available.",
     reload: "Load it", footNote: "Plain Ada core in WebAssembly \u00b7 F9 = debug report" },
   de: { exit: "ENDE", new: "NEU", board: "BRETT", autoWhite: "Auto Wei\u00df", autoBlack: "Auto Schwarz",
-    autoHint: "Engine folgt in Punkt 7", debug: "Debug", soundOn: "Ton an", soundOff: "Ton aus",
+    autoHint: "Engine folgt in Punkt 7", debug: "Bericht", soundOn: "Ton an", soundOff: "Ton aus",
     whiteToMove: "Wei\u00df am Zug", blackToMove: "Schwarz am Zug", ended: "Sitzung beendet. NEU dr\u00fccken.",
     players: "Wei\u00df \u2013 Schwarz", level: "Limit", limitNone: "keins", colWhite: "Wei\u00df", colBlack: "Schwarz", noMoves: "Noch keine Z\u00fcge.", enginePending: "Engine folgt in Punkt 7.",
     navStart: "Anfang", navBack: "Zur\u00fcck", navPlay: "Abspielen / Pause", navFwd: "Vor", navEnd: "Ende",
@@ -253,7 +256,7 @@ const T = {
     exitAsk: "Sitzung beenden? Das Brett geht zur Grundstellung zur\u00fcck.", newer: "Eine neuere Version ist verf\u00fcgbar.",
     reload: "Laden", footNote: "Kern in Plain Ada als WebAssembly \u00b7 F9 = Debug-Bericht" },
   es: { exit: "SALIR", new: "NUEVO", board: "TABLERO", autoWhite: "Auto Blancas", autoBlack: "Auto Negras",
-    autoHint: "el motor llega en el punto 7", debug: "Depurar", soundOn: "Sonido s\u00ed", soundOff: "Sonido no",
+    autoHint: "el motor llega en el punto 7", debug: "Informe", soundOn: "Sonido s\u00ed", soundOff: "Sonido no",
     whiteToMove: "Juegan blancas", blackToMove: "Juegan negras", ended: "Sesi\u00f3n terminada. Pulsa NUEVO.",
     players: "Blancas \u2013 Negras", level: "L\u00edmite", limitNone: "ninguno", colWhite: "Blancas", colBlack: "Negras", noMoves: "A\u00fan no hay jugadas.", enginePending: "El motor llega en el punto 7.",
     navStart: "Inicio", navBack: "Atr\u00e1s", navPlay: "Reproducir / pausa", navFwd: "Adelante", navEnd: "Final",
@@ -261,7 +264,7 @@ const T = {
     exitAsk: "\u00bfTerminar la sesi\u00f3n? El tablero vuelve a la posici\u00f3n inicial.", newer: "Hay una versi\u00f3n m\u00e1s nueva.",
     reload: "Cargar", footNote: "N\u00facleo en Plain Ada como WebAssembly \u00b7 F9 = informe" },
   fr: { exit: "QUITTER", new: "NOUVEAU", board: "\u00c9CHIQUIER", autoWhite: "Auto Blancs", autoBlack: "Auto Noirs",
-    autoHint: "le moteur arrive \u00e0 l\u2019\u00e9tape 7", debug: "D\u00e9bogage", soundOn: "Son activ\u00e9", soundOff: "Son coup\u00e9",
+    autoHint: "le moteur arrive \u00e0 l\u2019\u00e9tape 7", debug: "Rapport", soundOn: "Son activ\u00e9", soundOff: "Son coup\u00e9",
     whiteToMove: "Trait aux blancs", blackToMove: "Trait aux noirs", ended: "Session termin\u00e9e. Appuyez sur NOUVEAU.",
     players: "Blancs \u2013 Noirs", level: "Limite", limitNone: "aucune", colWhite: "Blancs", colBlack: "Noirs", noMoves: "Pas encore de coups.", enginePending: "Le moteur arrive \u00e0 l\u2019\u00e9tape 7.",
     navStart: "D\u00e9but", navBack: "Arri\u00e8re", navPlay: "Lecture / pause", navFwd: "Avant", navEnd: "Fin",
@@ -303,6 +306,11 @@ Object.assign(T.fr, { res13: "Les blancs abandonnent", res14: "Les noirs abandon
   resignAsk: "Abandonner cette partie pour les %1 ?" });
 // v0.9 strings: Debug toggle (fixed 100 ms think per Auto move)
 Object.assign(T["en-GB"], { debugMode: "Debug" });
+// v0.10 strings: seed for the next new game
+Object.assign(T["en-GB"], { seedLbl: "Seed", seedPh: "random" });
+Object.assign(T.de, { seedLbl: "Seed", seedPh: "zuf\u00e4llig" });
+Object.assign(T.es, { seedLbl: "Semilla", seedPh: "aleatoria" });
+Object.assign(T.fr, { seedLbl: "Graine", seedPh: "al\u00e9atoire" });
 Object.assign(T.de, { debugMode: "Debug" });
 Object.assign(T.es, { debugMode: "Depurar" });
 Object.assign(T.fr, { debugMode: "D\u00e9bogage" });
@@ -364,6 +372,12 @@ const urlSeed = Number(new URLSearchParams(location.search).get("seed"));
 let seed = 0;
 function freshSeed() {
   if (urlSeed > 0 && seed === 0) return urlSeed % 2147483647;
+  // v0.10: a seed typed next to NEW applies to the next new game once.
+  const box = document.getElementById("seedIn");
+  const typed = box ? Number(box.value.trim()) : 0;
+  if (box && box.value.trim() !== "" && Number.isInteger(typed) && typed > 0 && typed < 2147483647) {
+    box.value = ""; return typed;
+  }
   const a = new Uint32Array(1); crypto.getRandomValues(a); return (a[0] % 2147483646) + 1;
 }
 
@@ -606,6 +620,7 @@ function drawEngine() {
 function drawTexts() {
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = tr(el.dataset.t); });
+  document.querySelectorAll("[data-ph]").forEach((el) => { el.placeholder = tr(el.dataset.ph); });
   document.querySelectorAll("[data-title]").forEach((el) => { el.title = tr(el.dataset.title); el.setAttribute("aria-label", tr(el.dataset.title)); });
   $("level").textContent = limitText(BASE_MS, INC_MS) + " \u00a0 " + new Date().toLocaleDateString(lang);
   $("btnSound").textContent = soundOn ? tr("soundOn") : tr("soundOff");
@@ -836,7 +851,7 @@ $("rpExpected").oninput = () => { $("rpSave").disabled = $("rpExpected").value.t
 const STATUS_NAMES = ["ongoing", "white_mates", "black_mates", "stalemate", "white_flag_fall", "black_flag_fall",
   "draw_threefold", "draw_fifty", "draw_fivefold", "draw_seventy_five", "draw_dead_position", "draw_flag_no_mate", "ply_limit",
   "white_resigns", "black_resigns"];
-const TERM_KEYS = ["mat", "adv", "pcap", "cpawn", "ndev", "kpress", "kconf", "chk", "hmob", "hdev", "hang", "promo", "mate", "draw", "mopup", "devord"];
+const TERM_KEYS = ["mat", "adv", "pcap", "cpawn", "ndev", "kpress", "kconf", "chk", "hmob", "hdev", "hang", "promo", "mate", "draw", "mopup", "devord", "prog", "passed", "kcentre"];
 function hex32(x) { return (x >>> 0).toString(16).padStart(8, "0"); }
 function weights(side) { const w = []; for (let i = 0; i < ada.ce_term_count(); i++) w.push(ada.ce_weight(side, i)); return w; }
 function weightsHash(side) { return hex32(ada.ce_weights_hash_hi(side)) + hex32(ada.ce_weights_hash_lo(side)); }
@@ -907,8 +922,8 @@ function buildReport(expected) {
   return {
     schema: { name: "poncelet-report", version: 1 },
     stamp: STAMP,
-    engine: { name: "ada-chess", version: "0.9", ada_abi_version: ada.ce_version() },
-    game: { id: "ada-chess", version: "0.9" },
+    engine: { name: "ada-chess", version: "0.10", ada_abi_version: ada.ce_version() },
+    game: { id: "ada-chess", version: "0.10" },
     reason: "f9",
     created_at: new Date().toISOString(),
     seeds: { master: seed, ada: ada.ce_seed() },

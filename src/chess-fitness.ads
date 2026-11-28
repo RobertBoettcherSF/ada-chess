@@ -24,7 +24,10 @@ package Chess.Fitness is
       Mate,              --  1 if the move mates
       Draw,              --  a draw: -1 a pawn or more ahead, +1 behind, 0 level (only term)
       Mop_Up,            --  v0.9: far ahead in the endgame: enemy king to the edge, own king near
-      Develop_Order);    --  v0.9: early king walk / queen or rook out before the minors, theirs minus ours
+      Develop_Order,     --  v0.9: early king walk / queen or rook out before the minors, theirs minus ours
+      Progress,          --  v0.10: side >= 100 ahead: minus the halfmove clock (0 .. 100), ours minus theirs
+      Passed_Pawn,       --  v0.10: passed pawns on the 6th (1) / 7th (2), +2 outside the enemy king's square
+      King_Centre);      --  v0.10: uncastled king in the centre with queens on / f-g-h pawns pushed before castling, theirs minus ours
 
    type Weight_Array is array (Term) of Integer range -1_000_000 .. 1_000_000;
    type Term_Values is array (Term) of Integer;
@@ -35,7 +38,8 @@ package Chess.Fitness is
       Centre_Pawns => 3_000, Knight_Develop => 2_500, King_Pressure => 800,
       King_Confinement => 600, Check => 2_000, Hinder_Mobility => 200,
       Hinder_Develop => 500, Hanging => 90, Promotion => 2_000,
-      Mate => 10_000_00, Draw => 30_000, Mop_Up => 600, Develop_Order => 3_000];
+      Mate => 10_000_00, Draw => 30_000, Mop_Up => 600, Develop_Order => 3_000,
+      Progress => 50, Passed_Pawn => 2_500, King_Centre => 1_000];
 
    --  v0.9 term conditions.
    Mop_Lead       : constant := 200;    --  material lead for Mop_Up ...
@@ -43,6 +47,9 @@ package Chess.Fitness is
    Mop_Own_Min    : constant := 500;    --  ... and we have at least a rook's worth to mate with
    Develop_Moves  : constant := 12;     --  queen/rook part: own moves 1 .. 12, a minor still home
    King_Walk_Material : constant := 1_300;  --  king part: opponent pieces (non-pawn) at least this
+   --  v0.10 term conditions.
+   Progress_Lead  : constant := 100;    --  Progress: material lead from which the clock counts
+   Centre_Moves   : constant := 12;     --  King_Centre: d/e/f-file king counts after own move 12
 
    --  Default weights changed by up to +-Percent each, from the RNG state.
    procedure Jitter

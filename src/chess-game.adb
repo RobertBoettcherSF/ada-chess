@@ -227,8 +227,11 @@ package body Chess.Game is
       if G.Debug then
          return Debug_Think_Ms;
       end if;
-      if Critical then
-         Target := Target * 2;          --  tactics: think longer
+      if Critical
+        or else (C > Endgame_Clock_Ms
+                 and then Chess.Search.Non_Pawn_Material (G.Current) <= Chess.Search.Endgame_Material)
+      then
+         Target := Target * 2;          --  tactics, or a simplified endgame: think longer
       elsif G.Current.Fullmove <= 4 then
          Target := Target / 2;          --  opening: shorter
       end if;

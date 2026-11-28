@@ -734,12 +734,96 @@ begin
                 "terms: Develop_Order penalises an early king walk like an early queen/rook move");
       end;
 
+      --  v0.10 terms: Progress, Passed_Pawn, King_Centre (after Us moved).
+      declare
+         function Term_Of (FEN : String; T : Term) return Integer is
+            P  : Position;
+            St : FEN_Status;
+            L  : Move_List;
+            V  : Term_Values;
+            Sc : Integer;
+            Us : Color;
+         begin
+            Set_FEN (FEN, P, St);
+            Generate_Legal (P, L);
+            Us := Opponent (P.Side);
+            Evaluate (P, (Us => Us, Moved_Kind => Bishop, Was_Capture => False, Was_Promotion => False,
+                          Own_Move_No => (if Us = White then P.Fullmove else Integer'Max (1, P.Fullmove - 1)),
+                          Replies => L.Count, King_Replies => 0,
+                          Gives_Check => In_Check (P, P.Side), Repetitions => 1),
+                      Default_Weights, V, Sc);
+            return V (T);
+         end Term_Of;
+         --  Black a bishop up (Black just moved), fifty-move clock 0 / 56 / 100.
+         Pr0   : constant Integer := Term_Of ("8/5k2/3b4/8/8/2B5/8/5K2 w - - 0 70", Progress);
+         Pr56  : constant Integer := Term_Of ("8/5k2/3bb3/8/8/2B5/8/5K2 w - - 56 70", Progress);
+         Pr100 : constant Integer := Term_Of ("8/5k2/3bb3/8/8/2B5/8/5K2 w - - 99 90", Progress);
+         PrLvl : constant Integer := Term_Of ("8/5k2/3b4/8/8/2B5/8/5K2 w - - 56 70", Progress);
+         PrBeh : constant Integer := Term_Of ("8/5k2/3bb3/8/8/2B5/8/5K2 b - - 56 70", Progress);
+         --  87.cxd6: White's passed d-pawn on the 6th, Black's king far / near.
+         Pd_Far  : constant Integer := Term_Of ("8/7k/3P4/8/8/8/5K2/8 b - - 0 87", Passed_Pawn);
+         Pd_Near : constant Integer := Term_Of ("8/3k4/3P4/8/8/8/5K2/8 b - - 0 87", Passed_Pawn);
+         Pd_7th  : constant Integer := Term_Of ("8/3P2k1/8/8/8/8/5K2/8 b - - 0 90", Passed_Pawn);
+         Pd_5th  : constant Integer := Term_Of ("8/6k1/8/3P4/8/8/5K2/8 b - - 0 87", Passed_Pawn);
+         Pd_Stop : constant Integer := Term_Of ("8/3p2k1/3P4/8/8/8/5K2/8 b - - 0 87", Passed_Pawn);
+         --  Black's 2...g5 / king on e8 at move 14 with queens on / castled.
+         Kc_G5   : constant Integer := Term_Of ("rnbqkbnr/pppppp1p/8/6p1/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", King_Centre);
+         Kc_Mid  : constant Integer := Term_Of ("r1bqk2r/ppp2ppp/2n2n2/3pp3/1b1PP3/2N2N2/PPP2PPP/R1BQKB1R w KQkq - 0 14", King_Centre);
+         Kc_Cast : constant Integer := Term_Of ("r1bq1rk1/ppp2ppp/2n2n2/3pp3/1b1PP3/2N2N2/PPP2PPP/R1BQKB1R w KQ - 0 14", King_Centre);
+         Kc_NoQ  : constant Integer := Term_Of ("r1b1k2r/ppp2ppp/2n2n2/3pp3/1b1PP3/2N2N2/PPP2PPP/R1B1KB1R w KQkq - 0 14", King_Centre);
+         U       : constant Integer := Default_Weights (Passed_Pawn) / 100;
+      begin
+         Put_Line ("     progress (Black a bishop up): clock 0" & Pr0'Image & ", 56" & Pr56'Image & ", 99" & Pr100'Image
+                   & ", level" & PrLvl'Image & ", White's view" & PrBeh'Image);
+         Put_Line ("     passed pawn: d6 king far" & Pd_Far'Image & ", king near" & Pd_Near'Image & ", d7" & Pd_7th'Image
+                   & ", d5" & Pd_5th'Image & ", blocked by d7 pawn" & Pd_Stop'Image);
+         Put_Line ("     king centre: 2...g5" & Kc_G5'Image & ", both on e-file at move 14" & Kc_Mid'Image
+                   & ", Black castled (White's e1 counts)" & Kc_Cast'Image & ", queens off" & Kc_NoQ'Image);
+         Check (Pr0 = 0 and then Pr56 = -56 * Default_Weights (Progress) / 100
+                and then Pr100 = -99 * Default_Weights (Progress) / 100 and then PrLvl = 0 and then PrBeh = -Pr56,
+                "terms: Progress costs the side ahead up to 50 cp as the fifty-move clock runs");
+         --  White (Us, just moved) owns the pawn; Black to move.
+         Check (Pd_Far = 3 * U and then Pd_Near = U and then Pd_7th > Pd_Near and then Pd_5th = 0
+                and then Pd_Stop = 0,
+                "terms: Passed_Pawn on the 6th/7th, more outside the king's square");
+         Check (Kc_G5 = -Default_Weights (King_Centre) / 100 and then Kc_Mid = 0
+                and then Kc_Cast = Default_Weights (King_Centre) / 100 and then Kc_NoQ = 0,
+                "terms: King_Centre for pawn storms before castling and a central king with queens on");
+      end;
+
+      --  v0.10 time: a simplified endgame with more than 60 s left doubles
+      --  the allocation (still <= 5 % of the clock).
+      declare
+         type Game_Access is access Game_State;
+         G5P : constant Game_Access := new Game_State;
+         G5 : Game_State renames G5P.all;
+         Pz : Position;
+         T_Mid, T_End : Natural;
+      begin
+         New_Game (G5, 5, 600_000);
+         G5.Current.Fullmove := 60;
+         G5.Clock (White) := 200_000;
+         T_Mid := Think_Target_Ms (G5);
+         Set_FEN ("8/5k2/3b4/8/8/2B5/8/5K2 w - - 0 60", Pz, St);
+         G5.Current := Pz;
+         G5.Clock (White) := 200_000;
+         T_End := Think_Target_Ms (G5);
+         G5.Clock (White) := 59_000;
+         Put_Line ("     time: move 60, 200 s: middlegame" & T_Mid'Image & " ms, endgame" & T_End'Image
+                   & " ms; endgame at 59 s" & Think_Target_Ms (G5)'Image & " ms");
+         Check (T_End = 2 * T_Mid and then T_End <= 10_000
+                and then Think_Target_Ms (G5) = (59_000 - Reserve_Ms) / 44,
+                "time: simplified endgame with > 60 s left thinks twice as long, 5 % cap kept");
+      end;
+
       --  v0.9 time use: target <= 5 % of the clock, hard stop <= 5 %, at
       --  least 40 moves assumed left (60 at the start, 3/4 of the moves
       --  played in long games), a 1 s floor while the clock covers 30 of
       --  them, pacing shrinks inside the reserve; Debug thinks 100 ms.
       declare
-         G2 : Game_State;
+         type Game_Access is access Game_State;
+         G2P : constant Game_Access := new Game_State;
+         G2 : Game_State renames G2P.all;
          Ok : Boolean := True;
          Left : Natural;
       begin
@@ -990,7 +1074,7 @@ begin
            or Unsigned_64 (Chess.API.Hash_Lo)) = Board_Hash (Start),
           "API hash halves");
    Check (Chess.API.Version = Chess.Version_Major * 100 + Chess.Version_Minor, "API version");
-   Check (Chess.API.Term_Count = 16 and then Chess.API.Result = 0
+   Check (Chess.API.Term_Count = 19 and then Chess.API.Result = 0
           and then Chess.API.Can_Claim = 0 and then Chess.API.Pending_Promotion = -1,
           "API terms, result, claim, promotion");
 

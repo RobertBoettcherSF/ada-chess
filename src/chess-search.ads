@@ -147,6 +147,9 @@ package Chess.Search is
    --  C's material minus the opponent's (Piece_Value units).
    function Material_Lead (P : Position; C : Color) return Integer;
 
+   --  Non-pawn material of both sides together (kings excluded).
+   function Non_Pawn_Material (P : Position) return Natural;
+
    --  A draw by material: FIDE dead positions (Chess.Rules), and also no
    --  pawn, rook or queen with at most one minor piece per side.
    function Is_Dead (P : Position) return Boolean;
