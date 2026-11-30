@@ -1,10 +1,12 @@
 # ada-chess
 
-A chess engine in Plain Ada (SPARK-ready), compiled to WebAssembly, with a browser front end laid out like the classic Fritz 5 window: board on the left, two digital clocks, a move list and an engine panel on the right, and a button bar with **Auto White / Auto Black** toggles (engine vs engine by default).
+A chess engine you can play in the browser. The engine is Plain Ada (SPARK-ready), compiled to WebAssembly, and the front end is laid out like the classic Fritz 5 window: board on the left, two digital clocks, a move list and an engine panel on the right, and a button bar with **Auto White / Auto Black** toggles (engine vs engine by default).
 
-- Live: https://robertboettchersf.github.io/ada-chess/
-- Design: [docs/DESIGN.md](docs/DESIGN.md)
-- Status: **v0.11** (feature freeze; same play as v0.10, code prepared for SPARK) — items 1–3 plus the core of the search (items 6–7): Auto players search in a Web Worker (iterative-deepening alpha-beta + quiescence + transposition table, killers + history ordering, null move, PVS and late-move reductions over the fitness) with think time from their own clock (at most 5 % of it per move, planning for at least 40 more moves and more in long games, 1 s minimum while the clock allows; endgame passed-pawn extensions; every draw scores as a draw, bad for the side ahead; mop-up, development-order, progress, passed-pawn and king-centre terms; endgames get twice the think time while over a minute is left) and a 'White/Black thinking…' overlay; `?nodes=N` gives a fixed node budget for exact seeded replays; human moves by click with a promotion picker; clocks; paper-style scoresheet (`# | White | Black`, second block from move 26, click a move to view it) with result; resignation (Auto resigns after 5 own scores ≤ −700 when the opponent can still mate; a Debug toggle gives 100 ms thinks; Resign button with confirmation for a human side); replay; all draw rules; one compact report file per side on ⏸ and at game end. Settings and weight evolution arrive in later items.
+**Play it live:** https://robertboettchersf.github.io/ada-chess/
+
+- Play a side yourself by clicking, or watch the engine play itself. The engine thinks in a Web Worker with alpha-beta search and uses its own clock.
+- Paper-style scoresheet, replay, resignation and all draw rules; one compact report file per side on ⏸ and at game end.
+- Current version: **v0.11** (feature freeze). What changed is in [CHANGELOG.md](CHANGELOG.md); the design is in [docs/DESIGN.md](docs/DESIGN.md).
 
 The layout is inspired by Fritz 5 (ChessBase). No ChessBase artwork, fonts or other assets are used; pieces are Unicode glyphs.
 
@@ -34,7 +36,7 @@ One-time toolchain install, only after agreeing to the ~150 MB download:
 tools/get-toolchain.sh
 ```
 
-Browser smoke (bot-side; Python Playwright with Chromium, Firefox and WebKit):
+Browser smoke (Python Playwright with Chromium, Firefox and WebKit):
 
 ```
 python3 tools/smoke_web.py
